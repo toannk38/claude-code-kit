@@ -27,6 +27,11 @@ class H(BaseHTTPRequestHandler):
         pass
 
     def _auth_ok(self):
+        # giả lập Cloudflare Browser Integrity Check: chặn UA mặc định của urllib
+        if self.headers.get("User-Agent", "").startswith("Python-urllib"):
+            self.send_response(403)
+            self.end_headers()
+            return False
         if self.headers.get("Authorization") != AUTH:
             self.send_response(401)
             self.end_headers()

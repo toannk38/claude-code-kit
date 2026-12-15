@@ -88,6 +88,8 @@ Trace Claude Code và agy lên Langfuse (cloud hoặc tự host, cần Langfuse 
 - Level dự án: key riêng nằm trong `<dự án>/.claude/settings.local.json` (được thêm vào `.gitignore`, không commit). Claude Code ưu tiên file này hơn settings level user nên dự án dùng key riêng, dự án khác vẫn dùng key mặc định.
 - agy: `agy-run.sh` và `run_agy.sh` đọc cùng các biến đó (Claude Code truyền `env` xuống lệnh Bash), mỗi lần gọi agy thành một trace `agy - <skill>`.
 - Không có TTY (CI, script): dùng `--langfuse-host`, `--langfuse-public-key` và biến môi trường `LANGFUSE_SECRET_KEY`.
+- Langfuse v4 chế độ `events_only` chỉ nhận trace qua OTLP (kit đã dùng OTLP). API đọc cũ `/api/public/traces` trả 404; xem dữ liệu qua giao diện web hoặc `/api/public/v2/observations`.
+- Host sau Cloudflare: kit luôn gửi `User-Agent: claude-code-kit/1.0`, vì Browser Integrity Check chặn UA mặc định `Python-urllib` (403).
 - Installer kiểm tra host + key (`GET /api/public/projects`) sau khi lưu. Lỗi khi gửi trace chỉ ghi vào `~/.claude/state/claude-code-kit-langfuse.log`, không bao giờ chặn Claude Code. `LANGFUSE_DEBUG=true` để log chi tiết, `LANGFUSE_MAX_CHARS` (mặc định 20000) giới hạn độ dài input/output.
 
 ## Cập nhật

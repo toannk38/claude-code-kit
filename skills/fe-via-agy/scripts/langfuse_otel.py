@@ -33,6 +33,8 @@ STATE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude")) /
 LOG_FILE = STATE_DIR / "claude-code-kit-langfuse.log"
 STATE_FILE = STATE_DIR / "claude-code-kit-langfuse.json"
 LOCK_FILE = STATE_DIR / "claude-code-kit-langfuse.lock"
+# Một số host (vd sau Cloudflare) chặn User-Agent mặc định "Python-urllib" → 403: luôn tự đặt UA.
+USER_AGENT = "claude-code-kit/1.0"
 MAX_CHARS = int(os.environ.get("LANGFUSE_MAX_CHARS", "20000") or 20000)
 DEBUG = os.environ.get("LANGFUSE_DEBUG", "").lower() == "true"
 
@@ -90,7 +92,7 @@ class Tracer:
 
         exporter = OTLPSpanExporter(
             endpoint=f"{cfg['host']}/api/public/otel/v1/traces",
-            headers={"Authorization": auth_header(cfg)},
+            headers={"Authorization": auth_header(cfg), "User-Agent": USER_AGENT},
             timeout=10,
         )
         self.provider = TracerProvider(resource=Resource.create({"service.name": service}))
@@ -370,7 +372,7 @@ def cmd_check(_args) -> int:
         print("LANGFUSE_CHECK_FAIL: thiếu LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY / LANGFUSE_BASE_URL")
         return 1
     req = urllib.request.Request(f"{cfg['host']}/api/public/projects",
-                                 headers={"Authorization": auth_header(cfg)})
+                                 headers={"Authorization": auth_header(cfg), "User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             data = json.loads(r.read() or b"{}")

@@ -230,8 +230,12 @@ settings_jq() {
   fi
   if [ -f "$file" ]; then
     base="$(basename "$file")"
-    mkdir -p "$BACKUP_DIR"; cp -p "$file" "$BACKUP_DIR/$base"
-    info "backup: $BACKUP_DIR/$base"
+    mkdir -p "$BACKUP_DIR"
+    if [ -e "$BACKUP_DIR/$base" ]; then
+      info "(đã backup $base trong lần chạy này)"   # giữ bản gốc trước khi chạy, không ghi đè
+    else
+      cp -p "$file" "$BACKUP_DIR/$base"; info "backup: $BACKUP_DIR/$base"
+    fi
   else
     mkdir -p "$(dirname "$file")"
   fi
