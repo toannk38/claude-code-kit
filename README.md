@@ -9,6 +9,7 @@ Bộ skill, hook và quy ước CLAUDE.md tự build cho [Claude Code](https://c
 | `skills/dual-brainstorm` | Trong `superpowers:brainstorming`, Claude và agy (Gemini Carbon/Neon/Argon/Hydrogen high) mỗi bên viết một bản thiết kế độc lập, rồi Claude tổng hợp có kiểm chứng. agy lỗi thì làm tiếp chỉ với Claude. |
 | `skills/fe-via-agy` | Task FE tạo/chỉnh giao diện: agy (Neon Medium → Hydrogen High) code trước, Claude review + fix; Claude tự code chỉ khi `AGY_ALL_FAILED`. Bug logic FE thì Claude tự sửa. |
 | `hooks/require-agy.sh` | PreToolUse hook (Edit/Write/MultiEdit): chặn sửa file `.tsx .jsx .vue .svelte .css .scss .html` khi chưa có marker `.claude/.agy-ran-*` / `.claude/.fe-bugfix-*`. |
+| `hooks/langfuse_otel.py` | (tuỳ chọn, `--langfuse`) Gửi trace lên Langfuse qua OTLP: hook Stop của Claude Code (mỗi lượt 1 trace, kèm generation và tool), và mỗi lần skill gọi agy. |
 | `claude-md/rules.md` | Quy ước đi kèm (khi nào gọi dual-brainstorm, fe-via-agy, nhãn `[FE → fe-via-agy]` trong plan…). Installer chèn vào `CLAUDE.md` khi dùng `--claude-md`. |
 
 ## Yêu cầu
@@ -67,6 +68,27 @@ Kết quả trong dự án: `.claude/skills/…`, `.claude/hooks/require-agy.sh`
 | `--dry-run` | `-DryRun` | Chỉ in các việc sẽ làm |
 
 Installer chạy lại bao nhiêu lần cũng được. Thứ đang có bị thay (skill cũ, `settings.json`, `CLAUDE.md`) được sao lưu vào `<.claude>/backups/claude-code-kit/<thời-điểm>/` (ngoài `skills/` để Claude không nạp nhầm bản cũ). Hook cũ trỏ tới `require-agy.sh` ở đường dẫn khác được thay, không nhân đôi. Nếu `CLAUDE.md` đã có quy ước viết tay (ngoài marker), installer bỏ qua để không chèn trùng.
+
+## Langfuse (tuỳ chọn)
+
+Trace Claude Code và agy lên Langfuse (cloud hoặc tự host, cần Langfuse server có endpoint OTLP `/api/public/otel/v1/traces`, tức v3 trở lên). Cần [uv](https://docs.astral.sh/uv/).
+
+```bash
+# 1. Key mặc định cho mọi dự án (level user): hỏi host, public key, secret key (nhập ẩn)
+./install.sh --langfuse
+./install.sh --langfuse --langfuse-host https://langfuse.example.com
+
+# 2. Dự án cần cặp key riêng (ghi đè mặc định): hỏi có dùng key riêng không
+./install.sh --scope project --project ~/code/app --langfuse
+./install.sh --scope project --project ~/code/app --langfuse-inherit   # quay về key mặc định
+./install.sh --scope project --project ~/code/app --langfuse-off       # tắt cho dự án này
+```
+
+- Level user: ghi `TRACE_TO_LANGFUSE`, `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` vào khối `env` của `~/.claude/settings.json` (chmod 600), và thêm một hook `Stop` duy nhất chạy `uv run … langfuse_otel.py stop-hook`.
+- Level dự án: key riêng nằm trong `<dự án>/.claude/settings.local.json` (được thêm vào `.gitignore`, không commit). Claude Code ưu tiên file này hơn settings level user nên dự án dùng key riêng, dự án khác vẫn dùng key mặc định.
+- agy: `agy-run.sh` và `run_agy.sh` đọc cùng các biến đó (Claude Code truyền `env` xuống lệnh Bash), mỗi lần gọi agy thành một trace `agy - <skill>`.
+- Không có TTY (CI, script): dùng `--langfuse-host`, `--langfuse-public-key` và biến môi trường `LANGFUSE_SECRET_KEY`.
+- Installer kiểm tra host + key (`GET /api/public/projects`) sau khi lưu. Lỗi khi gửi trace chỉ ghi vào `~/.claude/state/claude-code-kit-langfuse.log`, không bao giờ chặn Claude Code. `LANGFUSE_DEBUG=true` để log chi tiết, `LANGFUSE_MAX_CHARS` (mặc định 20000) giới hạn độ dài input/output.
 
 ## Cập nhật
 

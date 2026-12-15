@@ -31,6 +31,16 @@ set -u
 if ! command -v timeout >/dev/null 2>&1 && command -v gtimeout >/dev/null 2>&1; then timeout() { gtimeout "$@"; }; fi
 if ! command -v sha1sum >/dev/null 2>&1; then sha1sum() { shasum -a 1 "$@"; }; fi
 
+# Langfuse (tuỳ chọn): gửi 1 trace cho lần gọi agy khi TRACE_TO_LANGFUSE=true (xem install.sh --langfuse).
+# Lỗi/thiếu uv chỉ bỏ qua, không ảnh hưởng kết quả của script.
+lf_trace() {
+  [ "${TRACE_TO_LANGFUSE:-}" = true ] || return 0
+  command -v uv >/dev/null 2>&1 || return 0
+  timeout 60 uv run --no-project --quiet --with "opentelemetry-sdk>=1.20,<2" \
+    --with "opentelemetry-exporter-otlp-proto-http>=1.20,<2" \
+    python "$(dirname "$0")/langfuse_otel.py" agy "$@" </dev/null >/dev/null 2>&1 || true
+}
+
 PROMPT_FILE="${1:-}"
 TASK_ID="${2:-}"
 MODELS="${AGY_MODELS:-gemini-4-neon-medium gemini-4-hydrogen-high}"
@@ -148,6 +158,9 @@ for MODEL in $MODELS; do
     echo "### ---- end ----"
     echo "### exit=$RC duration=${DUR}s changed=$([ "$BEFORE" = "$AFTER" ] && echo no || echo yes) result=${REASON:-OK}"
   } >> "$LOG"
+  lf_trace --skill fe-via-agy --model "$MODEL" --status "$([ -z "$REASON" ] && echo OK || echo FAIL)" \
+    --reason "$REASON" --start "$START" --end "$(date +%s)" --prompt-file "$PROMPT_FILE" --output-file "$LOG" \
+    --session "fe-via-agy-$TASK_ID" --cwd "$WORKDIR" --meta "task=$TASK_ID" "log=$LOG" "exit=$RC"
 
   if [ -z "$REASON" ]; then
     touch "$MARKER"

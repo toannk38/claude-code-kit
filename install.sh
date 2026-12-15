@@ -13,6 +13,10 @@ WITH_HOOK=1
 WITH_CLAUDE_MD=0
 UNINSTALL=0
 DRY_RUN=0
+WITH_LANGFUSE=0
+LF_PROJECT=ask          # project: ask | override | inherit | off
+LF_HOST=""
+LF_PK=""
 HOOK_NAME="require-agy.sh"
 MARK_BEGIN="<!-- claude-code-kit:begin -->"
 MARK_END="<!-- claude-code-kit:end -->"
@@ -33,6 +37,13 @@ Cách dùng: ./install.sh [tuỳ chọn]
   --skills a,b           chỉ cài các skill này (mặc định: tất cả trong skills/)
   --no-hook              không cài hook require-agy.sh
   --claude-md            chèn/cập nhật khối quy ước (claude-md/rules.md) vào CLAUDE.md
+  --langfuse             cấu hình Langfuse (trace Claude Code + agy). User: lưu key mặc định
+                         + hook Stop. Project: hỏi có ghi đè cặp key cho dự án không
+                         (ghi vào <dir>/.claude/settings.local.json, không commit)
+  --langfuse-host URL    host Langfuse (tự host: https://langfuse.example.com)
+  --langfuse-public-key  pk-lf-… (secret: nhập ẩn, hoặc biến môi trường LANGFUSE_SECRET_KEY)
+  --langfuse-inherit     project: dùng key mặc định level user (bỏ key riêng nếu có)
+  --langfuse-off         project: tắt Langfuse cho dự án này
   --uninstall            gỡ những gì kit đã cài (skill được chuyển vào thư mục backup)
   --dry-run              chỉ in các việc sẽ làm
   -h, --help
@@ -42,6 +53,8 @@ Ví dụ:
   ./install.sh --claude-md                       # kèm quy ước vào ~/.claude/CLAUDE.md
   ./install.sh --scope project --project ~/code/app --claude-md
   ./install.sh --skills fe-via-agy --no-hook
+  ./install.sh --langfuse --langfuse-host https://langfuse.example.com
+  ./install.sh --scope project --project ~/code/app --langfuse     # hỏi key riêng
   ./install.sh --uninstall
 EOF
 }
@@ -54,6 +67,11 @@ while [ $# -gt 0 ]; do
     --skills) SKILLS="${2:?}"; shift 2 ;;
     --no-hook) WITH_HOOK=0; shift ;;
     --claude-md) WITH_CLAUDE_MD=1; shift ;;
+    --langfuse) WITH_LANGFUSE=1; shift ;;
+    --langfuse-host) WITH_LANGFUSE=1; LF_HOST="${2:?}"; shift 2 ;;
+    --langfuse-public-key) WITH_LANGFUSE=1; LF_PK="${2:?}"; shift 2 ;;
+    --langfuse-inherit) WITH_LANGFUSE=1; LF_PROJECT=inherit; shift ;;
+    --langfuse-off) WITH_LANGFUSE=1; LF_PROJECT=off; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -181,50 +199,159 @@ hook_command() {
   fi
 }
 
-# Bỏ mọi entry hook chứa require-agy.sh (gỡ trùng/cũ); thêm entry mới nếu $1 khác rỗng.
+# Trong hooks.<event>: bỏ mọi entry có command chứa $name (gỡ trùng/cũ); thêm entry mới nếu $cmd khác rỗng.
 JQ_HOOK='
   (.hooks // {}) as $h
   | .hooks = $h
-  | .hooks.PreToolUse = (
-      [ ($h.PreToolUse // [])[]
+  | .hooks[$event] = (
+      [ ($h[$event] // [])[]
         | .hooks = [ (.hooks // [])[] | select(((.command // "") | contains($name)) | not) ]
         | select((.hooks | length) > 0) ]
       + (if $cmd == "" then [] else
-          [ { matcher: "Edit|Write|MultiEdit",
-              hooks: [ { type: "command", command: $cmd, timeout: 10 } ] } ] end))
-  | if (.hooks.PreToolUse | length) == 0 then del(.hooks.PreToolUse) else . end
+          [ (if $matcher == "" then {} else { matcher: $matcher } end)
+            + { hooks: [ { type: "command", command: $cmd, timeout: ($timeout | tonumber) } ] } ] end))
+  | if (.hooks[$event] | length) == 0 then del(.hooks[$event]) else . end
   | if (.hooks | length) == 0 then del(.hooks) else . end'
 
-update_settings() { # cmd ("" = gỡ)
-  local cmd="$1" new
-  if [ -f "$SETTINGS" ]; then
-    new="$(jq --arg cmd "$cmd" --arg name "$HOOK_NAME" "$JQ_HOOK" "$SETTINGS")" || die "settings.json không phải JSON hợp lệ: $SETTINGS"
-    if [ "$new" = "$(jq . "$SETTINGS")" ]; then info "settings.json không đổi"; return 0; fi
+# settings_jq <file> <jq-filter> [jq args...]: áp filter, backup rồi ghi nếu có thay đổi.
+settings_jq() {
+  local file="$1" filter="$2" new base
+  shift 2
+  if [ -f "$file" ]; then
+    new="$(jq "$@" "$filter" "$file")" || die "không phải JSON hợp lệ: $file"
+    if [ "$new" = "$(jq . "$file")" ]; then info "$(basename "$file") không đổi"; return 0; fi
   else
-    [ -n "$cmd" ] || return 0
-    new="$(echo '{}' | jq --arg cmd "$cmd" --arg name "$HOOK_NAME" "$JQ_HOOK")"
+    new="$(echo '{}' | jq "$@" "$filter")"
+    if [ "$new" = "{}" ]; then return 0; fi
   fi
   if [ "$DRY_RUN" = 1 ]; then
-    info "[dry-run] sẽ ghi $SETTINGS:"; printf '%s\n' "$new" | sed 's/^/      /'; return 0
+    # không in giá trị secret
+    info "[dry-run] sẽ ghi $file:"; printf '%s\n' "$new" | sed -E 's/("LANGFUSE_SECRET_KEY": ")[^"]*/\1***/; s/^/      /'; return 0
   fi
-  if [ -f "$SETTINGS" ]; then
-    mkdir -p "$BACKUP_DIR"; cp "$SETTINGS" "$BACKUP_DIR/settings.json"
-    info "backup: $BACKUP_DIR/settings.json"
+  if [ -f "$file" ]; then
+    base="$(basename "$file")"
+    mkdir -p "$BACKUP_DIR"; cp -p "$file" "$BACKUP_DIR/$base"
+    info "backup: $BACKUP_DIR/$base"
   else
-    mkdir -p "$(dirname "$SETTINGS")"
+    mkdir -p "$(dirname "$file")"
   fi
-  printf '%s\n' "$new" > "$SETTINGS.tmp.$$" && mv "$SETTINGS.tmp.$$" "$SETTINGS"
-  info "đã cập nhật $SETTINGS"
+  ( umask 077; printf '%s\n' "$new" > "$file.tmp.$$" ) && mv "$file.tmp.$$" "$file"
+  info "đã cập nhật $file"
+}
+
+set_hook() { # file event matcher name cmd ("" = gỡ) [timeout]
+  settings_jq "$1" "$JQ_HOOK" --arg event "$2" --arg matcher "$3" --arg name "$4" --arg cmd "$5" --arg timeout "${6:-10}"
 }
 
 install_hook() {
   echo "▸ Hook $HOOK_NAME"
   place "$KIT_DIR/hooks/$HOOK_NAME" "$TARGET/hooks/$HOOK_NAME"
   [ "$DRY_RUN" = 1 ] || chmod +x "$KIT_DIR/hooks/$HOOK_NAME" 2>/dev/null || true
-  update_settings "$(hook_command)"
+  set_hook "$SETTINGS" PreToolUse "Edit|Write|MultiEdit" "$HOOK_NAME" "$(hook_command)"
+}
+
+# ---------- Langfuse ----------
+LF_FILE="langfuse_otel.py"
+LF_DEPS='--with "opentelemetry-sdk>=1.20,<2" --with "opentelemetry-exporter-otlp-proto-http>=1.20,<2"'
+LF_KEYS='["TRACE_TO_LANGFUSE","LANGFUSE_BASE_URL","LANGFUSE_PUBLIC_KEY","LANGFUSE_SECRET_KEY"]'
+JQ_ENV_SET='.env = ((.env // {}) + {TRACE_TO_LANGFUSE: "true", LANGFUSE_BASE_URL: $host, LANGFUSE_PUBLIC_KEY: $pk, LANGFUSE_SECRET_KEY: $sk})'
+JQ_ENV_OFF='.env = (((.env // {}) | delpaths([["LANGFUSE_BASE_URL"],["LANGFUSE_PUBLIC_KEY"],["LANGFUSE_SECRET_KEY"]])) + {TRACE_TO_LANGFUSE: "false"})'
+JQ_ENV_DEL='if .env then .env |= delpaths('"$LF_KEYS"' | map([.])) | (if (.env | length) == 0 then del(.env) else . end) else . end'
+
+lf_command() {
+  printf 'uv run --no-project --quiet %s python "%s" stop-hook' "$LF_DEPS" "$(native_path "$TARGET/hooks/$LF_FILE")"
+}
+env_get() { [ -f "$1" ] && jq -r --arg k "$2" '.env[$k] // empty' "$1" 2>/dev/null || true; }
+
+# Hỏi host/public/secret; giá trị cũ (từ $1) làm mặc định. Kết quả vào LF_HOST LF_PK LF_SK.
+lf_prompt_keys() {
+  local from="$1" cur_host cur_pk cur_sk ans
+  cur_host="$(env_get "$from" LANGFUSE_BASE_URL)"; cur_pk="$(env_get "$from" LANGFUSE_PUBLIC_KEY)"; cur_sk="$(env_get "$from" LANGFUSE_SECRET_KEY)"
+  LF_HOST="${LF_HOST:-$cur_host}"; LF_PK="${LF_PK:-$cur_pk}"; LF_SK="${LANGFUSE_SECRET_KEY:-}"
+  if [ -t 0 ]; then
+    printf '  Langfuse host (vd https://langfuse.example.com)%s: ' "${LF_HOST:+ [$LF_HOST]}"; read -r ans; LF_HOST="${ans:-$LF_HOST}"
+    printf '  Public key (pk-lf-…)%s: ' "${LF_PK:+ [$LF_PK]}"; read -r ans; LF_PK="${ans:-$LF_PK}"
+    if [ -z "$LF_SK" ]; then
+      printf '  Secret key (sk-lf-…, ẩn)%s: ' "${cur_sk:+ [Enter = giữ key cũ …${cur_sk: -4}]}"; read -rs ans; echo
+      LF_SK="${ans:-$cur_sk}"
+    fi
+  else
+    LF_SK="${LF_SK:-$cur_sk}"
+  fi
+  LF_HOST="${LF_HOST%/}"
+  [ -n "$LF_HOST" ] && [ -n "$LF_PK" ] && [ -n "$LF_SK" ] || die "thiếu host / public key / secret key Langfuse (không có TTY: dùng --langfuse-host, --langfuse-public-key và biến môi trường LANGFUSE_SECRET_KEY)"
+  case "$LF_HOST" in http://*|https://*) ;; *) die "host phải bắt đầu bằng http:// hoặc https://: $LF_HOST" ;; esac
+}
+
+lf_check() {
+  [ "$DRY_RUN" = 1 ] && return 0
+  local out
+  out="$(LANGFUSE_BASE_URL="$LF_HOST" LANGFUSE_PUBLIC_KEY="$LF_PK" LANGFUSE_SECRET_KEY="$LF_SK" \
+    uv run --no-project --quiet python "$KIT_DIR/hooks/$LF_FILE" check 2>&1)" || true
+  case "$out" in LANGFUSE_CHECK_OK*) info "✓ ${out#LANGFUSE_CHECK_OK }" ;; *) warn "${out:-không kiểm tra được kết nối} (key vẫn được lưu)" ;; esac
+}
+
+install_langfuse() {
+  echo "▸ Langfuse"
+  command -v uv >/dev/null 2>&1 || die "Langfuse cần uv (https://docs.astral.sh/uv/): curl -LsSf https://astral.sh/uv/install.sh | sh  |  Windows: winget install astral-sh.uv"
+  local user_settings="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" local_settings
+  if [ "$SCOPE" = user ]; then
+    lf_prompt_keys "$SETTINGS"
+    place "$KIT_DIR/hooks/$LF_FILE" "$TARGET/hooks/$LF_FILE"
+    set_hook "$SETTINGS" Stop "" "$LF_FILE" "$(lf_command)" 30
+    settings_jq "$SETTINGS" "$JQ_ENV_SET" --arg host "$LF_HOST" --arg pk "$LF_PK" --arg sk "$LF_SK"
+    [ "$DRY_RUN" = 1 ] || chmod 600 "$SETTINGS"
+    lf_check
+    return 0
+  fi
+  # project: key riêng (ghi đè mặc định level user) nằm trong settings.local.json — không commit
+  local_settings="$TARGET/settings.local.json"
+  if [ "$LF_PROJECT" = off ]; then
+    settings_jq "$local_settings" "$JQ_ENV_OFF"
+    info "đã tắt Langfuse cho $PROJECT_DIR"
+  else
+    if [ "$LF_PROJECT" = ask ]; then
+      if [ -t 0 ] && [ -z "$LF_PK" ]; then
+        printf '  Dùng cặp key riêng cho dự án này (ghi đè key mặc định level user)? [y/N]: '; read -r ans
+        case "$ans" in y|Y|yes) LF_PROJECT=override ;; *) LF_PROJECT=inherit ;; esac
+      elif [ -n "$LF_PK" ]; then LF_PROJECT=override
+      else LF_PROJECT=inherit; fi
+    fi
+    if [ "$LF_PROJECT" = override ]; then
+      [ -n "$LF_HOST" ] || LF_HOST="$(env_get "$local_settings" LANGFUSE_BASE_URL)"
+      [ -n "$LF_HOST" ] || LF_HOST="$(env_get "$user_settings" LANGFUSE_BASE_URL)"
+      lf_prompt_keys "$local_settings"
+      settings_jq "$local_settings" "$JQ_ENV_SET" --arg host "$LF_HOST" --arg pk "$LF_PK" --arg sk "$LF_SK"
+      lf_check
+    else
+      settings_jq "$local_settings" "$JQ_ENV_DEL"
+      info "dự án dùng key mặc định level user"
+    fi
+  fi
+  ensure_gitignore "$PROJECT_DIR/.gitignore" ".claude/settings.local.json"
+  if ! { [ -f "$user_settings" ] && grep -q "$LF_FILE" "$user_settings"; }; then
+    warn "chưa có hook Langfuse level user: chạy './install.sh --langfuse' (scope user) để Claude Code gửi trace."
+  fi
+}
+
+uninstall_langfuse() {
+  local dest="$TARGET/hooks/$LF_FILE"
+  if [ -L "$dest" ]; then run rm -f "$dest"; elif [ -e "$dest" ]; then backup_existing "$dest" "$KIT_DIR/hooks/$LF_FILE"; fi
+  [ -f "$SETTINGS" ] && set_hook "$SETTINGS" Stop "" "$LF_FILE" ""
+  [ -f "$SETTINGS" ] && settings_jq "$SETTINGS" "$JQ_ENV_DEL"
+  [ "$SCOPE" = project ] && [ -f "$TARGET/settings.local.json" ] && settings_jq "$TARGET/settings.local.json" "$JQ_ENV_DEL"
+  return 0
 }
 
 # ---------- gitignore ----------
+ensure_gitignore() { # file line
+  local f="$1" line="$2"
+  [ -f "$f" ] && grep -qxF "$line" "$f" && return 0
+  if [ "$DRY_RUN" = 1 ]; then info "[dry-run] $f: thêm $line"; return 0; fi
+  mkdir -p "$(dirname "$f")"; touch "$f"
+  [ -s "$f" ] && [ "$(tail -c1 "$f" | od -An -c | tr -d ' ')" != '\n' ] && echo >> "$f"
+  echo "$line" >> "$f"; info "$f: thêm $line"
+}
 install_gitignore() {
   local f line
   if [ "$SCOPE" = user ]; then
@@ -284,7 +411,8 @@ do_uninstall() {
   dest="$TARGET/hooks/$HOOK_NAME"
   if [ -L "$dest" ]; then run rm -f "$dest"; info "xoá link $dest"
   elif [ -e "$dest" ]; then backup_existing "$dest" "$KIT_DIR/hooks/$HOOK_NAME"; fi
-  [ -f "$SETTINGS" ] && update_settings ""
+  [ -f "$SETTINGS" ] && set_hook "$SETTINGS" PreToolUse "Edit|Write|MultiEdit" "$HOOK_NAME" ""
+  uninstall_langfuse
   if [ -f "$CLAUDE_MD" ] && grep -qF "$MARK_BEGIN" "$CLAUDE_MD"; then
     if [ "$DRY_RUN" = 1 ]; then info "[dry-run] gỡ khối khỏi $CLAUDE_MD"; else
       mkdir -p "$BACKUP_DIR"; cp "$CLAUDE_MD" "$BACKUP_DIR/CLAUDE.md"
@@ -304,5 +432,6 @@ else
   [ "$WITH_HOOK" = 1 ] && install_hook
   case " $SKILLS " in *" fe-via-agy "*) install_gitignore ;; esac
   [ "$WITH_CLAUDE_MD" = 1 ] && install_claude_md
+  [ "$WITH_LANGFUSE" = 1 ] && install_langfuse
 fi
 echo "✓ Xong. Mở lại phiên Claude Code (hoặc /hooks) để nạp skill/hook mới."

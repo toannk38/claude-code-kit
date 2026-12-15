@@ -13,6 +13,21 @@ PROMPT_FILE="${1:-}"
 OUT_PREFIX="${2:-}"
 TIMEOUT="${AGY_TIMEOUT:-600}"
 
+# Langfuse (tuỳ chọn): gửi 1 trace cho lần gọi agy khi TRACE_TO_LANGFUSE=true (xem install.sh --langfuse).
+# Lỗi/thiếu uv chỉ bỏ qua, không ảnh hưởng kết quả của script.
+lf_trace() {
+  [ "${TRACE_TO_LANGFUSE:-}" = true ] || return 0
+  command -v uv >/dev/null 2>&1 || return 0
+  timeout 60 uv run --no-project --quiet --with "opentelemetry-sdk>=1.20,<2" \
+    --with "opentelemetry-exporter-otlp-proto-http>=1.20,<2" \
+    python "$(dirname "$0")/langfuse_otel.py" agy "$@" </dev/null >/dev/null 2>&1 || true
+}
+lf_done() { # status output-file [reason]
+  lf_trace --skill dual-brainstorm --model "$AGY_MODEL" --status "$1" --output-file "$2" --reason "${3:-}" \
+    --start "$START" --end "$(date +%s)" --prompt-file "$PROMPT_FILE" \
+    --session "dual-brainstorm-$(basename "$(dirname "$OUT_PREFIX")")" --cwd "$PWD"
+}
+
 if [ -z "$PROMPT_FILE" ] || [ -z "$OUT_PREFIX" ] || [ ! -s "$PROMPT_FILE" ]; then
   echo "FAIL usage: run_agy.sh <prompt_file> <out_prefix> (prompt file phải tồn tại và không rỗng)"
   exit 1
@@ -42,6 +57,7 @@ if [ -z "${AGY_MODEL:-}" ]; then
   exit 3
 fi
 export AGY_MODEL PROMPT_FILE
+START=$(date +%s)
 
 # Cách A: stream-json, prompt qua stdin
 timeout "$TIMEOUT" agy --model "$AGY_MODEL" --output-format stream-json \
@@ -52,11 +68,13 @@ if [ -s "$OUT_PREFIX.jsonl" ]; then
   if grep -q '[^[:space:]]' "$OUT_PREFIX.md"; then
     echo "OK MODEL=$AGY_MODEL METHOD=stream-json OUT=$OUT_PREFIX.jsonl TEXT=$OUT_PREFIX.md"
     bash "$HINT" "$OUT_PREFIX.jsonl" 2>/dev/null | sed 's/^/WARN /'   # trả lời được nhưng có lệnh bị chặn
+    lf_done OK "$OUT_PREFIX.md"
     exit 0
   fi
   # Trả lời rỗng: thường do một lệnh shell bị chặn (headless không hỏi quyền được).
   if bash "$HINT" "$OUT_PREFIX.jsonl"; then
     echo "FAIL AGY_DENIED: agy dừng vì bị chặn lệnh shell (model=$AGY_MODEL). Gửi user dòng lệnh AGY_ALLOW_CMD ở trên để thêm quyền, rồi chạy lại."
+    lf_done FAIL "$OUT_PREFIX.jsonl" AGY_DENIED
     exit 5
   fi
 fi
@@ -68,9 +86,11 @@ timeout "$TIMEOUT" script -qec 'agy --model "$AGY_MODEL" -p "$(cat "$PROMPT_FILE
   2>>"$ERR_FILE" | sed -E 's/\x1b\[[0-9;?]*[A-Za-z]//g; s/\x1b\][^\x07]*\x07//g; s/\r//g' > "$OUT_PREFIX.txt"
 if [ -s "$OUT_PREFIX.txt" ] && grep -q '[^[:space:]]' "$OUT_PREFIX.txt"; then
   echo "OK MODEL=$AGY_MODEL METHOD=tty OUT=$OUT_PREFIX.txt"
+  lf_done OK "$OUT_PREFIX.txt"
   exit 0
 fi
 fi
 
 echo "FAIL CALL_FAILED: agy không trả output (model=$AGY_MODEL). Xem $ERR_FILE"
+lf_done FAIL "$ERR_FILE" CALL_FAILED
 exit 4
