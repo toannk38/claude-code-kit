@@ -137,7 +137,7 @@ Quy tắc cứng:
 - KHÔNG sửa backend/API, KHÔNG thêm dependency trừ khi spec cho phép, chỉ sửa trong phạm vi file spec cho phép.
 - Nếu working tree đã có thay đổi dở dang từ lần chạy trước, đọc và làm tiếp/sửa lại, không làm lại từ đầu.
 - Chế độ không tương tác: mọi thao tác ngoài quyền sau sẽ bị từ chối và LƯỢT CHẠY DỪNG NGAY, nên đừng thử.
-  + Được ghi/sửa đúng các file sau (ghi chỗ khác bị chặn):
+  + Được ghi/sửa các đường dẫn sau (ghi chỗ khác bị chặn). Đường dẫn kết thúc bằng / là thư mục: được tự tạo, chia file và thư mục con bên trong:
 $(printf '%s\n' "$WRITE_RULES" | sed 's/^write_file(\(.*\))$/      \1/')
   + Lệnh shell chỉ được dùng các lệnh bắt đầu bằng: $ALLOWED_CMDS.
     Chạy từ thư mục gốc repo (cwd đã là repo), KHÔNG dùng 'cd ... &&', không nối lệnh bằng && ; | và không redirect.

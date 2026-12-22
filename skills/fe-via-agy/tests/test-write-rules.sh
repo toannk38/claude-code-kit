@@ -51,4 +51,9 @@ bash "$S" "$T/spec4.md" "$W" >/dev/null 2>&1; check "không có mục → exit 4
 printf 'x\r\n## File được phép sửa/tạo\r\n- `a/b.js`\r\n' > "$T/spec5.md"
 check "CRLF" 'write_file(/repo/a/b.js)' "$(bash "$S" "$T/spec5.md" "$W")"
 
+mkdir -p "$T/wd/src/shared"
+printf '## File/thư mục được phép sửa/tạo\n- `src/shared`\n- `src/new/`\n' > "$T/spec6.md"
+check "thư mục có sẵn thiếu / được thêm /, thư mục mới giữ nguyên" "write_file($T/wd/src/shared/)
+write_file($T/wd/src/new/)" "$(bash "$S" "$T/spec6.md" "$T/wd")"
+
 exit $fail

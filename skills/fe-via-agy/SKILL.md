@@ -66,7 +66,12 @@ Mỗi spec chứa đúng một task: trích phần của task đó, không dán 
 
 Phải tự đủ ngữ cảnh. Trước khi viết, đọc `package.json` (scripts, framework, version), 1–2 component có sẵn cùng loại, design tokens/theme, cấu trúc thư mục. Gồm:
 1. **Mục tiêu**: trích nguyên văn task trong plan/brief nếu có, kèm interface (props, tên export, kiểu) mà task khác dùng.
-2. **File/thư mục được phép sửa/tạo**: bắt buộc có heading `## File được phép sửa/tạo`, mỗi dòng `` - `đường/dẫn` `` (tương đối với repo, token `...` đầu tiên của dòng là đường dẫn; thư mục ghi kèm `/`; glob sẽ bị thu về thư mục cha). Script đọc mục này để cấp quyền `write_file` cho agy **chỉ đúng các đường dẫn đó**: thiếu mục thì script dừng với `AGY_SPEC_ERROR`; file không liệt kê thì agy không ghi được (và bị từ chối là dừng cả lượt).
+2. **File/thư mục được phép sửa/tạo**: bắt buộc có heading `## File/thư mục được phép sửa/tạo`, mỗi dòng `` - `đường/dẫn` `` (tương đối với repo; token `...` đầu tiên của dòng là đường dẫn). Script cấp quyền `write_file` cho agy **chỉ đúng các đường dẫn đó**; agy ghi ra ngoài thì bị từ chối và dừng cả lượt, nên cấp đủ rộng để nó tự chia file:
+   - Tính năng/component mới: ghi **thư mục** của tính năng, kèm `/`, tính cả thư mục con (vd `` - `src/features/profile/` ``). Thư mục chưa có cũng được.
+   - Thư mục dùng chung mà task cần thêm file (hooks, types, styles, i18n, assets): ghi thêm thư mục đó.
+   - File lẻ ngoài các thư mục trên (route, barrel `index.ts`, theme): ghi từng file.
+   - Không cấp gốc repo, cả `src/`, thư mục backend/API hay thư mục chỉ chứa test. Thư mục được cấp có sẵn file không nên đụng thì ghi rõ tên các file đó ở mục Ràng buộc.
+   - Glob bị thu về thư mục cha. Thiếu mục này thì script dừng với `AGY_SPEC_ERROR`.
 3. **Stack + convention**: framework/version, styling (Tailwind/CSS modules/…), component/hook có sẵn nên tái dùng (kèm đường dẫn), design tokens, quy ước đặt tên, i18n nếu có. Ghi đúng tên và chữ ký thật của component, props, hook, API, kiểu dữ liệu, kèm version thư viện (lấy từ code và `package.json`, không ghi theo trí nhớ).
 4. **Ràng buộc**: không sửa backend/API, không sửa file test, không thêm dependency trừ khi spec cho phép, không commit; xử lý loading/error/empty state; a11y cơ bản (label, alt, role, focus, keyboard).
 5. **Acceptance criteria + lệnh test cần pass** (đường dẫn file test, lệnh lint/typecheck/test). Viết lệnh chạy được từ thư mục gốc repo, không `cd ... &&` (vd `node --test dashboard/static/tests/`), và lệnh phải có trong `permissions.allow` của agy, nếu không agy bị chặn và dừng.

@@ -27,6 +27,7 @@ while IFS= read -r p; do
     pre="${abs%%[\*\?\[]*}"      # phần trước glob đầu tiên
     abs="${pre%/*}/"             # thư mục cha
   fi
+  [ -d "$abs" ] && abs="${abs%/}/"   # thư mục có sẵn nhưng spec quên dấu /
   echo "write_file($abs)"; n=$((n + 1))
 done < <(
   tr -d '\r' < "$SPEC" | awk '
