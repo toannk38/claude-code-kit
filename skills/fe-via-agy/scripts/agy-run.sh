@@ -1,20 +1,25 @@
 #!/usr/bin/env bash
 # fe-via-agy: cho agy (Antigravity CLI) code task frontend trước, Claude review + fix sau.
 #
-# Cách dùng: agy-run.sh <prompt-file> [task-id]
+# Cách dùng: agy-run.sh <prompt-file> [task-id] [mức]
 #   task-id mặc định = 8 ký tự đầu sha1 của prompt-file.
+#   mức = standard (mặc định) | advanced | complex | mức khác khai báo trong ../models.conf
+#            agy-run.sh --check    in cấu hình và đối chiếu slug với `agy models`
+#
+# Model, effort, timeout của từng mức nằm trong ../models.conf.
 #
 # Biến môi trường:
-#   AGY_MODELS      danh sách slug thử lần lượt (mặc định "gemini-4-neon-medium gemini-4-hydrogen-high")
-#   AGY_TIMEOUT     giây cho mỗi model (mặc định 900)
+#   AGY_MODELS      danh sách slug đầy đủ, ghi đè model của mức (vd "gemini-4-neon-high")
+#   AGY_TIMEOUT     giây cho mỗi model, ghi đè timeout của mức
+#   AGY_CONF        file cấu hình khác thay cho ../models.conf
 #   AGY_EXTRA_ARGS  flag thêm cho agy (mặc định rỗng). Đừng truyền --settings ở đây: script đã tự truyền.
 #   AGY_SETTINGS    settings gốc (mặc định ~/.gemini/antigravity-cli/settings.json)
 #
 # Kết quả:
-#   exit 0  AGY_OK model=<slug> task=<id> log=<path>   (+ 60 dòng cuối log)
+#   exit 0  AGY_OK model=<slug> level=<mức> task=<id> log=<path>   (+ 60 dòng cuối log)
 #           (+ AGY_WARN / AGY_DENIED / AGY_ALLOW_CMD khi có lệnh shell bị chặn: gửi lệnh thêm quyền cho user)
-#   exit 3  AGY_ALL_FAILED task=<id>                   (+ lý do lỗi từng model)
-#   exit 1  sai tham số, hoặc AGY_SPEC_ERROR (spec thiếu mục "File được phép sửa/tạo") | exit 2 không phải git repo
+#   exit 3  AGY_ALL_FAILED level=<mức> task=<id>                   (+ lý do lỗi từng model)
+#   exit 1  sai tham số / cấu hình, hoặc AGY_SPEC_ERROR (spec thiếu mục "File được phép sửa/tạo") | exit 2 không phải git repo
 # Cả exit 0 và 3 đều touch <workdir>/.claude/.agy-ran-<task-id> (hook require-agy.sh đọc marker này).
 #
 # Ghi chú:
@@ -43,11 +48,43 @@ lf_trace() {
 
 PROMPT_FILE="${1:-}"
 TASK_ID="${2:-}"
-MODELS="${AGY_MODELS:-gemini-4-neon-medium gemini-4-hydrogen-high}"
-TIMEOUT="${AGY_TIMEOUT:-900}"
+LEVEL="${3:-standard}"
+CONF="${AGY_CONF:-$(cd "$(dirname "$0")/.." && pwd)/models.conf}"
+
+[ -r "$CONF" ] || { echo "AGY_CONFIG: không đọc được $CONF"; exit 1; }
+# In "<mức> <timeout> <slug>..." cho từng mức code (bỏ dòng claude): model:effort → model-effort, model:- → model.
+conf_levels() {
+  tr -d '\r' < "$CONF" | awk '{ sub(/#.*/, "") } NF && $1 != "claude" {
+    line = $1 " " $2
+    for (i = 3; i <= NF; i++) { m = $i; if (!sub(/:-$/, "", m)) sub(/:/, "-", m); line = line " " m }
+    print line }'
+}
+
+if [ "$PROMPT_FILE" = "--check" ]; then
+  AVAIL="$(timeout 60 agy models 2>/dev/null | awk '{print $1}')"
+  [ -n "$AVAIL" ] || { echo "AGY_CONFIG: không lấy được danh sách từ 'agy models'"; exit 1; }
+  BAD=0
+  while read -r L T SLUGS; do
+    echo "$L (timeout ${T}s)"
+    [[ "$T" =~ ^[0-9]+$ ]] || { echo "  LỖI timeout không phải số: $T"; BAD=1; }
+    [ -n "$SLUGS" ] || { echo "  LỖI chưa khai báo model"; BAD=1; }
+    for s in $SLUGS; do
+      if grep -qxF -- "$s" <<< "$AVAIL"; then echo "  OK  $s"; else echo "  LỖI $s không có trong 'agy models'"; BAD=1; fi
+    done
+  done < <(conf_levels)
+  exit "$BAD"
+fi
+
+read -r _ CONF_TIMEOUT CONF_MODELS < <(conf_levels | awk -v l="$LEVEL" '$1 == l { print; exit }')
+if [ -z "${CONF_MODELS:-}" ] || ! [[ "$CONF_TIMEOUT" =~ ^[0-9]+$ ]]; then
+  echo "AGY_CONFIG: mức '$LEVEL' không có hoặc sai định dạng trong $CONF (các mức: $(conf_levels | awk '{print $1}' | xargs))"
+  exit 1
+fi
+MODELS="${AGY_MODELS:-$CONF_MODELS}"
+TIMEOUT="${AGY_TIMEOUT:-$CONF_TIMEOUT}"
 
 if [ -z "$PROMPT_FILE" ] || [ ! -s "$PROMPT_FILE" ]; then
-  echo "AGY_USAGE: agy-run.sh <prompt-file> [task-id]  (prompt-file phải tồn tại và không rỗng)"
+  echo "AGY_USAGE: agy-run.sh <prompt-file> [task-id] [mức]  (prompt-file phải tồn tại và không rỗng)"
   exit 1
 fi
 PROMPT_FILE="$(cd "$(dirname "$PROMPT_FILE")" && pwd)/$(basename "$PROMPT_FILE")"
@@ -104,6 +141,8 @@ Quy tắc cứng:
 $(printf '%s\n' "$WRITE_RULES" | sed 's/^write_file(\(.*\))$/      \1/')
   + Lệnh shell chỉ được dùng các lệnh bắt đầu bằng: $ALLOWED_CMDS.
     Chạy từ thư mục gốc repo (cwd đã là repo), KHÔNG dùng 'cd ... &&', không nối lệnh bằng && ; | và không redirect.
+- KHÔNG đoán tên component, prop, hook, API, cờ lệnh hay version thư viện: chỉ dùng thứ có trong spec hoặc bạn đã đọc thấy trong repo.
+- Nếu spec thiếu hoặc mâu thuẫn, vẫn làm phần đã rõ và liệt kê phần còn lại ở cuối câu trả lời, dưới tiêu đề THIẾU THÔNG TIN, mỗi dòng một mục.
 - Khi xong: trả lời ngắn gọn các file đã sửa và những gì còn dang dở.
 
 --- TASK SPEC ---
@@ -118,7 +157,7 @@ for MODEL in $MODELS; do
   BEFORE="$(snapshot)"
   START=$(date +%s)
   {
-    echo "### fe-via-agy model=$MODEL task=$TASK_ID workdir=$WORKDIR timeout=${TIMEOUT}s start=$(date '+%Y-%m-%dT%H:%M:%S%z')"
+    echo "### fe-via-agy model=$MODEL level=$LEVEL task=$TASK_ID workdir=$WORKDIR timeout=${TIMEOUT}s start=$(date '+%Y-%m-%dT%H:%M:%S%z')"
     echo "### prompt-file=$PROMPT_FILE settings=$SESSION_SETTINGS"
     printf '%s\n' "$WRITE_RULES" | sed 's/^/### allow /'
     echo "### ---- agy output ----"
@@ -160,11 +199,11 @@ for MODEL in $MODELS; do
   } >> "$LOG"
   lf_trace --skill fe-via-agy --model "$MODEL" --status "$([ -z "$REASON" ] && echo OK || echo FAIL)" \
     --reason "$REASON" --start "$START" --end "$(date +%s)" --prompt-file "$PROMPT_FILE" --output-file "$LOG" \
-    --session "fe-via-agy-$TASK_ID" --cwd "$WORKDIR" --meta "task=$TASK_ID" "log=$LOG" "exit=$RC"
+    --session "fe-via-agy-$TASK_ID" --cwd "$WORKDIR" --meta "task=$TASK_ID" "level=$LEVEL" "log=$LOG" "exit=$RC"
 
   if [ -z "$REASON" ]; then
     touch "$MARKER"
-    echo "AGY_OK model=$MODEL task=$TASK_ID log=$LOG"
+    echo "AGY_OK model=$MODEL level=$LEVEL task=$TASK_ID log=$LOG"
     if [ -n "$HINT_OUT" ] || grep -qiE 'auto-denied|permission that headless mode cannot prompt' "$LOG"; then
       echo "AGY_WARN: agy bị từ chối ít nhất một lệnh shell (không có trong permissions.allow) — kiểm tra kỹ phần còn dang dở."
       [ -n "$HINT_OUT" ] && printf '%s\n' "$HINT_OUT"
@@ -178,7 +217,7 @@ for MODEL in $MODELS; do
 done
 
 touch "$MARKER"
-echo "AGY_ALL_FAILED task=$TASK_ID"
+echo "AGY_ALL_FAILED level=$LEVEL task=$TASK_ID"
 for r in "${REASONS[@]}"; do echo "  - $r"; done
 [ -n "${LAST_HINT:-}" ] && printf '%s\n' "$LAST_HINT"
 exit 3

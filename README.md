@@ -7,7 +7,7 @@ Bộ skill, hook và quy ước CLAUDE.md tự build cho [Claude Code](https://c
 | Thành phần | Mô tả |
 |---|---|
 | `skills/dual-brainstorm` | Trong `superpowers:brainstorming`, Claude và agy (Gemini Carbon/Neon/Argon/Hydrogen high) mỗi bên viết một bản thiết kế độc lập, rồi Claude tổng hợp có kiểm chứng. agy lỗi thì làm tiếp chỉ với Claude. |
-| `skills/fe-via-agy` | Task FE tạo/chỉnh giao diện: agy (Neon Medium → Hydrogen High) code trước, Claude review + fix; Claude tự code chỉ khi `AGY_ALL_FAILED`. Bug logic FE thì Claude tự sửa. |
+| `skills/fe-via-agy` | Task FE tạo/chỉnh giao diện: agy code trước theo 3 mức `standard`/`advanced`/`complex` (model, effort, timeout chỉnh trong `skills/fe-via-agy/models.conf`), Claude review + fix; Claude tự code chỉ khi `AGY_ALL_FAILED`. Bug logic FE thì Claude tự sửa. |
 | `hooks/require-agy.sh` | PreToolUse hook (Edit/Write/MultiEdit): chặn sửa file `.tsx .jsx .vue .svelte .css .scss .html` khi chưa có marker `.claude/.agy-ran-*` / `.claude/.fe-bugfix-*`. |
 | `hooks/langfuse_otel.py` | (tuỳ chọn, `--langfuse`) Gửi trace lên Langfuse qua OTLP: hook Stop của Claude Code (mỗi lượt 1 trace, kèm generation và tool), và mỗi lần skill gọi agy. |
 | `claude-md/rules.md` | Quy ước đi kèm (khi nào gọi dual-brainstorm, fe-via-agy, nhãn `[FE → fe-via-agy]` trong plan…). Installer chèn vào `CLAUDE.md` khi dùng `--claude-md`. |
@@ -98,6 +98,15 @@ Trace Claude Code và agy lên Langfuse (cloud hoặc tự host, cần Langfuse 
 - Cài kiểu `copy` (dự án, Windows): `git pull` rồi chạy lại lệnh cài.
 
 Mở lại phiên Claude Code sau khi cài/cập nhật hook.
+
+## Đổi model cho fe-via-agy
+
+Sửa `skills/fe-via-agy/models.conf` (mỗi mức một dòng: timeout, rồi các cặp `model:effort` thử lần lượt), kiểm tra rồi push:
+
+```bash
+bash skills/fe-via-agy/scripts/agy-run.sh --check   # đối chiếu slug với `agy models`
+git commit -am "fe-via-agy: đổi model" && git push
+```
 
 ## Thêm skill mới
 
