@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""claude-code-kit: gửi trace lên Langfuse qua OTLP (OpenTelemetry), không dùng nội bộ SDK Langfuse.
+"""claude-code-kit: send traces to Langfuse over OTLP (OpenTelemetry), without Langfuse SDK internals.
 
-Lệnh:
-  stop-hook        Hook Stop của Claude Code: đọc payload JSON ở stdin, đọc transcript từ byte
-                   offset lần trước, mỗi lượt (prompt của user → câu trả lời cuối) thành 1 trace
-                   "Claude Code - Turn N" (generation cho mỗi message của model, tool cho mỗi tool call).
-  agy              Ghi 1 trace cho một lần gọi agy (skill fe-via-agy / dual-brainstorm).
-  check            Kiểm tra host + key (GET /api/public/projects), chỉ dùng thư viện chuẩn.
+Commands:
+  stop-hook        Claude Code Stop hook: reads the JSON payload from stdin, reads the transcript from the
+                   previous byte offset; each turn (user prompt → final answer) becomes one trace
+                   "Claude Code - Turn N" (a generation per model message, a tool span per tool call).
+  agy              Record one trace for one agy call (skills fe-via-agy / dual-brainstorm).
+  check            Check host + keys (GET /api/public/projects), standard library only.
 
-Bật khi TRACE_TO_LANGFUSE=true và có LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_BASE_URL
-(Claude Code truyền khối "env" của settings.json xuống hook và lệnh Bash). Mọi lỗi chỉ ghi log
-(~/.claude/state/claude-code-kit-langfuse.log) và thoát 0, không bao giờ chặn Claude Code.
+Active when TRACE_TO_LANGFUSE=true and LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_BASE_URL are set
+(Claude Code passes the "env" block of settings.json to hooks and Bash commands). Any error is only logged
+(~/.claude/state/claude-code-kit-langfuse.log) and the exit code is 0, so Claude Code is never blocked.
 
-Chạy: uv run --no-project --with "opentelemetry-sdk>=1.20,<2" \
-        --with "opentelemetry-exporter-otlp-proto-http>=1.20,<2" python langfuse_otel.py <lệnh>
-File này có 3 bản giống hệt nhau: hooks/ và scripts/ của từng skill (tests kiểm tra).
+Run: uv run --no-project --with "opentelemetry-sdk>=1.20,<2" \
+        --with "opentelemetry-exporter-otlp-proto-http>=1.20,<2" python langfuse_otel.py <command>
+There are 3 identical copies of this file: hooks/ and each skill's scripts/ (checked by the tests).
 """
 from __future__ import annotations
 
@@ -33,13 +33,13 @@ STATE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude")) /
 LOG_FILE = STATE_DIR / "claude-code-kit-langfuse.log"
 STATE_FILE = STATE_DIR / "claude-code-kit-langfuse.json"
 LOCK_FILE = STATE_DIR / "claude-code-kit-langfuse.lock"
-# Một số host (vd sau Cloudflare) chặn User-Agent mặc định "Python-urllib" → 403: luôn tự đặt UA.
+# Some hosts (e.g. behind Cloudflare) block the default "Python-urllib" User-Agent → 403: always set our own.
 USER_AGENT = "claude-code-kit/1.0"
 MAX_CHARS = int(os.environ.get("LANGFUSE_MAX_CHARS", "20000") or 20000)
 DEBUG = os.environ.get("LANGFUSE_DEBUG", "").lower() == "true"
 
 
-# ---------------------------------------------------------------- tiện ích
+# ---------------------------------------------------------------- helpers
 def log(msg: str) -> None:
     try:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -56,7 +56,7 @@ def config() -> dict | None:
     sk = os.environ.get("LANGFUSE_SECRET_KEY", "").strip()
     host = os.environ.get("LANGFUSE_BASE_URL", "").strip().rstrip("/")
     if not (pk and sk and host):
-        log("bỏ qua: thiếu LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY / LANGFUSE_BASE_URL")
+        log("skipped: missing LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY / LANGFUSE_BASE_URL")
         return None
     return {"pk": pk, "sk": sk, "host": host}
 
@@ -68,7 +68,7 @@ def auth_header(cfg: dict) -> str:
 def clip(value) -> str:
     s = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
     if len(s) > MAX_CHARS:
-        s = s[:MAX_CHARS] + f"… [cắt bớt {len(s) - MAX_CHARS} ký tự]"
+        s = s[:MAX_CHARS] + f"… [truncated {len(s) - MAX_CHARS} characters]"
     return s
 
 
@@ -82,7 +82,7 @@ def ts_ns(iso: str | None, fallback: int | None = None) -> int:
 
 
 class Tracer:
-    """Bọc OpenTelemetry: span có thời điểm bắt đầu/kết thúc tuỳ ý, xuất OTLP/HTTP tới Langfuse."""
+    """OpenTelemetry wrapper: spans with arbitrary start/end times, exported to Langfuse over OTLP/HTTP."""
 
     def __init__(self, cfg: dict, service: str):
         from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
@@ -141,7 +141,7 @@ def obs_attrs(kind, inp=None, out=None, metadata=None, model=None, usage=None, l
     return a
 
 
-# ---------------------------------------------------------------- khoá + trạng thái
+# ---------------------------------------------------------------- lock + state
 class FileLock:
     def __init__(self, path: Path, timeout: float = 3.0):
         self.path, self.timeout, self.fd = path, timeout, None
@@ -154,14 +154,14 @@ class FileLock:
                 self.fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 return self
             except FileExistsError:
-                try:  # khoá mồ côi (tiến trình chết) quá 60s thì gỡ
+                try:  # remove an orphaned lock (dead process) after 60s
                     if time.time() - self.path.stat().st_mtime > 60:
                         self.path.unlink()
                         continue
                 except FileNotFoundError:
                     continue
                 if time.time() > deadline:
-                    raise TimeoutError("không lấy được khoá state")
+                    raise TimeoutError("could not acquire the state lock")
                 time.sleep(0.05)
 
     def __exit__(self, *exc):
@@ -181,7 +181,7 @@ def load_state() -> dict:
 
 
 def save_state(state: dict) -> None:
-    # giữ 200 session gần nhất
+    # keep the 200 most recent sessions
     if len(state) > 200:
         state = dict(sorted(state.items(), key=lambda kv: kv[1].get("updated", 0))[-200:])
     tmp = STATE_FILE.with_suffix(".tmp")
@@ -191,10 +191,10 @@ def save_state(state: dict) -> None:
 
 # ---------------------------------------------------------------- transcript → turns
 def read_new_lines(path: Path, offset: int):
-    """Trả (các bản ghi JSON mới, offset mới). Bỏ dòng cuối chưa có newline (đang ghi dở)."""
+    """Return (new JSON records, new offset). Drops a last line without a newline (still being written)."""
     with path.open("rb") as f:
         size = f.seek(0, os.SEEK_END)
-        if offset > size:  # transcript bị cắt/ghi lại
+        if offset > size:  # transcript was truncated/rewritten
             offset = 0
         f.seek(offset)
         data = f.read()
@@ -247,7 +247,7 @@ def emit_turn(tr: Tracer, turn, n, session_id, cwd):
     items = turn["items"]
     t_end = ts_ns(items[-1].get("timestamp"), t0) if items else t0
 
-    # gộp các dòng assistant cùng message.id (stream tách 1 message thành nhiều dòng)
+    # merge assistant lines with the same message.id (streaming splits one message into several lines)
     gens, by_id, results = [], {}, {}
     for r in items:
         m = r.get("message") or {}
@@ -310,7 +310,7 @@ def cmd_stop_hook(_args) -> None:
     tpath = payload.get("transcript_path") or payload.get("transcriptPath")
     cwd = payload.get("cwd") or os.getcwd()
     if not (session_id and tpath and Path(tpath).is_file()):
-        log(f"bỏ qua: payload thiếu session_id/transcript_path ({list(payload)})")
+        log(f"skipped: payload is missing session_id/transcript_path ({list(payload)})")
         return
     with FileLock(LOCK_FILE):
         state = load_state()
@@ -369,7 +369,7 @@ def cmd_check(_args) -> int:
     os.environ.setdefault("TRACE_TO_LANGFUSE", "true")
     cfg = config()
     if not cfg:
-        print("LANGFUSE_CHECK_FAIL: thiếu LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY / LANGFUSE_BASE_URL")
+        print("LANGFUSE_CHECK_FAIL: missing LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY / LANGFUSE_BASE_URL")
         return 1
     req = urllib.request.Request(f"{cfg['host']}/api/public/projects",
                                  headers={"Authorization": auth_header(cfg), "User-Agent": USER_AGENT})
@@ -394,7 +394,7 @@ def main() -> int:
     p.add_argument("--model", default="?")
     p.add_argument("--status", required=True)
     p.add_argument("--reason", default="")
-    p.add_argument("--start", required=True, help="epoch giây")
+    p.add_argument("--start", required=True, help="epoch seconds")
     p.add_argument("--end", default="")
     p.add_argument("--prompt-file")
     p.add_argument("--output-file")
@@ -406,8 +406,8 @@ def main() -> int:
         return cmd_check(a)
     try:
         (cmd_stop_hook if a.cmd == "stop-hook" else cmd_agy)(a)
-    except Exception:  # noqa: BLE001 — không bao giờ chặn Claude Code / agy
-        log(f"lỗi {a.cmd}:\n{traceback.format_exc()}")
+    except Exception:  # noqa: BLE001 — never block Claude Code / agy
+        log(f"error in {a.cmd}:\n{traceback.format_exc()}")
     return 0
 
 

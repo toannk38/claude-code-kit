@@ -1,48 +1,79 @@
 # claude-code-kit
 
-Bộ skill, hook và quy ước CLAUDE.md tự build cho [Claude Code](https://code.claude.com), kèm installer cho level **user** hoặc **dự án** trên macOS, Linux và Windows.
+**English** | [Tiếng Việt](README_vi.md)
 
-## Có gì
+A set of home-made skills, a hook and `CLAUDE.md` rules for [Claude Code](https://code.claude.com), with an installer for **user** or **project** level on macOS, Linux and Windows.
 
-| Thành phần | Mô tả |
+The kit is an add-on to [Superpowers](https://github.com/obra/superpowers): Superpowers drives the workflow (brainstorm → plan → implement → review), and this kit brings in a second agent, agy (Antigravity CLI, Gemini models), at two points of that workflow. [Langfuse](https://langfuse.com) tracing is recommended so you can see what each agent actually did.
+
+> Personal, unofficial project. Not affiliated with or endorsed by Anthropic, Google, Superpowers or Langfuse.
+
+## How it fits together
+
+| Superpowers step | What the kit adds | Who does what |
+|---|---|---|
+| `brainstorming` | `dual-brainstorm` | Claude and agy each write an independent design; Claude verifies, synthesizes and asks you to decide |
+| `writing-plans` | rules in `CLAUDE.md` | Claude labels UI tasks `[FE → fe-via-agy]` |
+| `subagent-driven-development` / `executing-plans` | `fe-via-agy` + `require-agy.sh` | agy codes the UI task first; Claude reviews, verifies and fixes |
+| `systematic-debugging`, `test-driven-development`, reviews | nothing, used as is | Claude |
+
+## What's inside
+
+| Component | Description |
 |---|---|
-| `skills/dual-brainstorm` | Trong `superpowers:brainstorming`, Claude và agy (Gemini Carbon/Neon/Argon/Hydrogen high) mỗi bên viết một bản thiết kế độc lập, rồi Claude tổng hợp có kiểm chứng. agy lỗi thì làm tiếp chỉ với Claude. |
-| `skills/fe-via-agy` | Task FE tạo/chỉnh giao diện: agy code trước theo 3 mức `standard`/`advanced`/`complex` (model, effort, timeout chỉnh trong `skills/fe-via-agy/models.conf`), Claude review + fix; Claude tự code chỉ khi `AGY_ALL_FAILED`. Bug logic FE thì Claude tự sửa. |
-| `hooks/require-agy.sh` | PreToolUse hook (Edit/Write/MultiEdit): chặn sửa file `.tsx .jsx .vue .svelte .css .scss .html` khi chưa có marker `.claude/.agy-ran-*` / `.claude/.fe-bugfix-*`. |
-| `hooks/langfuse_otel.py` | (tuỳ chọn, `--langfuse`) Gửi trace lên Langfuse qua OTLP: hook Stop của Claude Code (mỗi lượt 1 trace, kèm generation và tool), và mỗi lần skill gọi agy. |
-| `claude-md/rules.md` | Quy ước đi kèm (khi nào gọi dual-brainstorm, fe-via-agy, nhãn `[FE → fe-via-agy]` trong plan…). Installer chèn vào `CLAUDE.md` khi dùng `--claude-md`. |
+| `skills/dual-brainstorm` | During `superpowers:brainstorming`, Claude and agy (Gemini Carbon/Neon/Argon/Hydrogen high) each write an independent design, then Claude synthesizes them with verification. If agy fails, it continues with Claude only. |
+| `skills/fe-via-agy` | FE tasks that create/change the UI: agy codes first at one of 3 levels, `standard`/`advanced`/`complex` (model, effort and timeout are set in `skills/fe-via-agy/models.conf`), then Claude reviews + fixes; Claude only writes the code itself on `AGY_ALL_FAILED`. Claude fixes FE logic bugs directly. |
+| `hooks/require-agy.sh` | PreToolUse hook (Edit/Write/MultiEdit): blocks edits to `.tsx .jsx .vue .svelte .css .scss .html` files when there is no `.claude/.agy-ran-*` / `.claude/.fe-bugfix-*` marker. |
+| `hooks/langfuse_otel.py` | (recommended, `--langfuse`) Sends traces to Langfuse over OTLP: a Claude Code Stop hook (1 trace per turn, with generations and tools), and every agy call made by the skills. |
+| `claude-md/rules.md` | The accompanying rules (when to call dual-brainstorm and fe-via-agy, the `[FE → fe-via-agy]` label in plans…). The installer inserts them into `CLAUDE.md` with `--claude-md`. |
 
-## Yêu cầu
+## Requirements
 
 | | macOS | Ubuntu/Debian | Windows |
 |---|---|---|---|
-| Shell | `brew install bash` (bash ≥ 4, `/bin/bash` 3.2 không đủ) | có sẵn | [Git for Windows](https://git-scm.com/download/win) (Git Bash) — Claude Code trên Windows cũng cần nó |
+| Shell | `brew install bash` (bash ≥ 4; `/bin/bash` 3.2 is not enough) | built in | [Git for Windows](https://git-scm.com/download/win) (Git Bash) — Claude Code on Windows needs it too |
 | jq | `brew install jq` | `sudo apt install jq` | `winget install jqlang.jq` |
-| timeout, sha1sum | `brew install coreutils` (script tự dùng `gtimeout`/`shasum`) | có sẵn | có sẵn trong Git Bash |
-| agy (Antigravity CLI) | cài + đăng nhập | cài + đăng nhập | cài + đăng nhập |
+| timeout, sha1sum | `brew install coreutils` (the scripts use `gtimeout`/`shasum` automatically) | built in | built into Git Bash |
+| Superpowers | Claude Code plugin, see below | same | same |
+| agy (Antigravity CLI) | install + log in | install + log in | install + log in |
+| uv (only for Langfuse) | [install uv](https://docs.astral.sh/uv/) | same | `winget install astral-sh.uv` |
 
-Không có agy thì skill vẫn chạy được: dual-brainstorm chuyển sang chế độ chỉ Claude, fe-via-agy trả `AGY_ALL_FAILED` và Claude tự code.
+The skills still work without agy: dual-brainstorm switches to Claude-only mode, and fe-via-agy returns `AGY_ALL_FAILED` so Claude writes the code itself.
 
-## Cài đặt
+## Installation
+
+### 1. Superpowers
+
+In Claude Code:
+
+```
+/plugin install superpowers@claude-plugins-official
+```
+
+Other ways to install it are in the [Superpowers README](https://github.com/obra/superpowers#installation).
+
+### 2. The kit
 
 ```bash
-git clone git@github.com:toannk38/claude-code-kit.git ~/claude-code-kit
+git clone https://github.com/toannk38/claude-code-kit.git ~/claude-code-kit
 cd ~/claude-code-kit
 ```
 
-### Level user (áp dụng cho mọi dự án)
+#### User level (applies to every project)
 
 ```bash
-./install.sh                 # macOS / Linux / Git Bash — symlink vào ~/.claude
-./install.sh --claude-md     # kèm quy ước vào ~/.claude/CLAUDE.md
+./install.sh --claude-md     # macOS / Linux / Git Bash — symlinks into ~/.claude + rules in ~/.claude/CLAUDE.md
+./install.sh                 # skills + hook only, without the rules
 ```
 
 ```powershell
-.\install.ps1                # Windows PowerShell (chép file, gọi install.sh qua Git Bash)
-.\install.ps1 -ClaudeMd
+.\install.ps1 -ClaudeMd      # Windows PowerShell (copies files, calls install.sh through Git Bash)
+.\install.ps1
 ```
 
-### Level dự án (commit cùng repo, cả team dùng)
+With Superpowers, use `--claude-md`: those rules are what tells Claude to call the kit's skills at the right step of the Superpowers workflow.
+
+#### Project level (committed with the repo, for the whole team)
 
 ```bash
 ./install.sh --scope project --project ~/code/my-app --claude-md
@@ -52,73 +83,100 @@ cd ~/claude-code-kit
 .\install.ps1 -Scope project -Project C:\code\my-app -ClaudeMd
 ```
 
-Kết quả trong dự án: `.claude/skills/…`, `.claude/hooks/require-agy.sh`, hook đăng ký trong `.claude/settings.json` (dạng `bash "$CLAUDE_PROJECT_DIR/.claude/hooks/require-agy.sh"`), các dòng log/marker của agy thêm vào `.gitignore`, khối quy ước trong `CLAUDE.md`.
+Result in the project: `.claude/skills/…`, `.claude/hooks/require-agy.sh`, the hook registered in `.claude/settings.json` (as `bash "$CLAUDE_PROJECT_DIR/.claude/hooks/require-agy.sh"`), the agy log/marker lines added to `.gitignore`, and the rules block in `CLAUDE.md`.
 
-### Tuỳ chọn
-
-| `install.sh` | `install.ps1` | Ý nghĩa |
-|---|---|---|
-| `--scope user\|project` | `-Scope` | Nơi cài (mặc định `user`) |
-| `--project DIR` | `-Project` | Thư mục dự án (mặc định thư mục hiện tại) |
-| `--mode link\|copy` | (luôn copy) | `link`: symlink về repo này, `git pull` là cập nhật. `copy`: chép file. Mặc định link cho user, copy cho project |
-| `--skills a,b` | `-Skills a,b` | Chỉ cài một số skill |
-| `--no-hook` | `-NoHook` | Không cài hook |
-| `--claude-md` | `-ClaudeMd` | Chèn/cập nhật khối quy ước vào `CLAUDE.md` (giữa marker `<!-- claude-code-kit:begin/end -->`) |
-| `--uninstall` | `-Uninstall` | Gỡ những gì kit đã cài |
-| `--dry-run` | `-DryRun` | Chỉ in các việc sẽ làm |
-
-Installer chạy lại bao nhiêu lần cũng được. Thứ đang có bị thay (skill cũ, `settings.json`, `CLAUDE.md`) được sao lưu vào `<.claude>/backups/claude-code-kit/<thời-điểm>/` (ngoài `skills/` để Claude không nạp nhầm bản cũ). Hook cũ trỏ tới `require-agy.sh` ở đường dẫn khác được thay, không nhân đôi. Nếu `CLAUDE.md` đã có quy ước viết tay (ngoài marker), installer bỏ qua để không chèn trùng.
-
-## Langfuse (tuỳ chọn)
-
-Trace Claude Code và agy lên Langfuse (cloud hoặc tự host, cần Langfuse server có endpoint OTLP `/api/public/otel/v1/traces`, tức v3 trở lên). Cần [uv](https://docs.astral.sh/uv/).
+### 3. Langfuse (recommended)
 
 ```bash
-# 1. Key mặc định cho mọi dự án (level user): hỏi host, public key, secret key (nhập ẩn)
+./install.sh --langfuse
+```
+
+See [Tracing the agents with Langfuse](#tracing-the-agents-with-langfuse).
+
+### Options
+
+| `install.sh` | `install.ps1` | Meaning |
+|---|---|---|
+| `--scope user\|project` | `-Scope` | Where to install (default `user`) |
+| `--project DIR` | `-Project` | Project directory (default: current directory) |
+| `--mode link\|copy` | (always copy) | `link`: symlink to this repo, `git pull` updates it. `copy`: copy the files. Default: link for user, copy for project |
+| `--skills a,b` | `-Skills a,b` | Install only some skills |
+| `--no-hook` | `-NoHook` | Do not install the hook |
+| `--claude-md` | `-ClaudeMd` | Insert/update the rules block in `CLAUDE.md` (between the `<!-- claude-code-kit:begin/end -->` markers) |
+| `--langfuse` | (run `install.sh` in Git Bash) | Configure Langfuse, see below |
+| `--uninstall` | `-Uninstall` | Remove what the kit installed |
+| `--dry-run` | `-DryRun` | Only print what would be done |
+
+The installer can be re-run any number of times. Whatever it replaces (old skills, `settings.json`, `CLAUDE.md`) is backed up to `<.claude>/backups/claude-code-kit/<timestamp>/` (outside `skills/` so Claude does not load the old copy). An old hook pointing to `require-agy.sh` at another path is replaced, not duplicated. If `CLAUDE.md` already has hand-written rules (outside the markers), the installer skips it to avoid duplicates.
+
+## Tracing the agents with Langfuse
+
+With several agents involved (Claude, agy with several Gemini models and fallbacks), the chat alone does not show who did what. Tracing is optional, but recommended to answer questions such as:
+
+- Which agy model and level ran for a task, how long it took, and whether it failed and fell back to the next model.
+- What exactly was sent to agy (the full spec/brief) and what it answered.
+- Which tools Claude called in a turn, with their input/output, and how many tokens each generation used.
+
+| Trace | One per | Contents |
+|---|---|---|
+| `Claude Code - Turn N` | your prompt → Claude's final answer | generations (model, tokens), tool calls with input/output; session = the Claude Code session |
+| `agy - fe-via-agy` | model attempt on a UI task | spec, log, model, status and failure reason; metadata `task`, `level`; session `fe-via-agy-<task>` |
+| `agy - dual-brainstorm` | agy design run | brief, design, model, status; session `dual-brainstorm-<topic>` |
+
+Filter by the tags `claude-code`, `agy`, `fe-via-agy` and `dual-brainstorm`. Current limits: the inner steps of Claude subagents are not traced (only the tool call that started them), and agy traces have no token counts.
+
+> **Privacy:** traces contain your prompts, Claude's answers, and tool input/output, which can include source code, file contents and secrets printed by commands. Only send them to a Langfuse instance you trust (self-host if needed), and turn tracing off for sensitive projects with `--langfuse-off`.
+
+### Setup
+
+Works with Langfuse cloud or self-hosted; the server must have the OTLP endpoint `/api/public/otel/v1/traces`, i.e. v3 or later. Needs [uv](https://docs.astral.sh/uv/).
+
+```bash
+# 1. Default keys for every project (user level): asks for host, public key, secret key (hidden input)
 ./install.sh --langfuse
 ./install.sh --langfuse --langfuse-host https://langfuse.example.com
 
-# 2. Dự án cần cặp key riêng (ghi đè mặc định): hỏi có dùng key riêng không
+# 2. A project that needs its own key pair (overrides the default): asks whether to use separate keys
 ./install.sh --scope project --project ~/code/app --langfuse
-./install.sh --scope project --project ~/code/app --langfuse-inherit   # quay về key mặc định
-./install.sh --scope project --project ~/code/app --langfuse-off       # tắt cho dự án này
+./install.sh --scope project --project ~/code/app --langfuse-inherit   # back to the default keys
+./install.sh --scope project --project ~/code/app --langfuse-off       # turn off for this project
 ```
 
-- Level user: ghi `TRACE_TO_LANGFUSE`, `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` vào khối `env` của `~/.claude/settings.json` (chmod 600), và thêm một hook `Stop` duy nhất chạy `uv run … langfuse_otel.py stop-hook`.
-- Level dự án: key riêng nằm trong `<dự án>/.claude/settings.local.json` (được thêm vào `.gitignore`, không commit). Claude Code ưu tiên file này hơn settings level user nên dự án dùng key riêng, dự án khác vẫn dùng key mặc định.
-- agy: `agy-run.sh` và `run_agy.sh` đọc cùng các biến đó (Claude Code truyền `env` xuống lệnh Bash), mỗi lần gọi agy thành một trace `agy - <skill>`.
-- Không có TTY (CI, script): dùng `--langfuse-host`, `--langfuse-public-key` và biến môi trường `LANGFUSE_SECRET_KEY`.
-- Langfuse v4 chế độ `events_only` chỉ nhận trace qua OTLP (kit đã dùng OTLP). API đọc cũ `/api/public/traces` trả 404; xem dữ liệu qua giao diện web hoặc `/api/public/v2/observations`.
-- Host sau Cloudflare: kit luôn gửi `User-Agent: claude-code-kit/1.0`, vì Browser Integrity Check chặn UA mặc định `Python-urllib` (403).
-- Installer kiểm tra host + key (`GET /api/public/projects`) sau khi lưu. Lỗi khi gửi trace chỉ ghi vào `~/.claude/state/claude-code-kit-langfuse.log`, không bao giờ chặn Claude Code. `LANGFUSE_DEBUG=true` để log chi tiết, `LANGFUSE_MAX_CHARS` (mặc định 20000) giới hạn độ dài input/output.
+- User level: writes `TRACE_TO_LANGFUSE`, `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` to the `env` block of `~/.claude/settings.json` (chmod 600), and adds a single `Stop` hook running `uv run … langfuse_otel.py stop-hook`.
+- Project level: separate keys live in `<project>/.claude/settings.local.json` (added to `.gitignore`, not committed). Claude Code gives this file priority over the user-level settings, so the project uses its own keys while other projects keep the default ones.
+- agy: `agy-run.sh` and `run_agy.sh` read the same variables (Claude Code passes `env` down to Bash commands); each agy call becomes one `agy - <skill>` trace.
+- No TTY (CI, scripts): use `--langfuse-host`, `--langfuse-public-key` and the `LANGFUSE_SECRET_KEY` environment variable.
+- Langfuse v4 in `events_only` mode only accepts traces over OTLP (which the kit uses). The old read API `/api/public/traces` returns 404; view the data in the web UI or through `/api/public/v2/observations`.
+- Hosts behind Cloudflare: the kit always sends `User-Agent: claude-code-kit/1.0`, because Browser Integrity Check blocks the default `Python-urllib` UA (403).
+- The installer checks host + keys (`GET /api/public/projects`) after saving. Errors while sending traces are only logged to `~/.claude/state/claude-code-kit-langfuse.log` and never block Claude Code. `LANGFUSE_DEBUG=true` enables detailed logging, `LANGFUSE_MAX_CHARS` (default 20000) limits the input/output length.
 
-## Cập nhật
+## Updating
 
-- Cài kiểu `link`: `cd ~/claude-code-kit && git pull` là xong.
-- Cài kiểu `copy` (dự án, Windows): `git pull` rồi chạy lại lệnh cài.
+- `link` installs: `cd ~/claude-code-kit && git pull` is all you need.
+- `copy` installs (projects, Windows): `git pull`, then run the install command again.
 
-Mở lại phiên Claude Code sau khi cài/cập nhật hook.
+Restart your Claude Code session after installing/updating the hook.
 
-## Đổi model cho fe-via-agy
+## Changing the fe-via-agy models
 
-Sửa `skills/fe-via-agy/models.conf` (mỗi mức một dòng: timeout, rồi các cặp `model:effort` thử lần lượt), kiểm tra rồi push:
+Edit `skills/fe-via-agy/models.conf` (one line per level: timeout, then `model:effort` pairs tried in order), check it, then commit:
 
 ```bash
-bash skills/fe-via-agy/scripts/agy-run.sh --check   # đối chiếu slug với `agy models`
-git commit -am "fe-via-agy: đổi model" && git push
+bash skills/fe-via-agy/scripts/agy-run.sh --check   # check the slugs against `agy models`
+git commit -am "fe-via-agy: change models"
 ```
 
-## Thêm skill mới
+## Adding a new skill
 
-1. Tạo `skills/<tên>/SKILL.md` (frontmatter `name`, `description`) và `scripts/`, `tests/` nếu cần.
-2. Trong `SKILL.md`, gọi script bằng `"<skill-dir>/scripts/…"` (Claude Code cho biết "Base directory for this skill" khi nạp skill) thay vì đường dẫn cứng `~/.claude/...`, để skill chạy được ở cả level user và dự án.
-3. Thêm test `skills/<tên>/tests/test-*.sh`, chạy `bash tests/run-all.sh`.
-4. Commit + push; installer tự nhận mọi thư mục có `SKILL.md` trong `skills/`.
+1. Create `skills/<name>/SKILL.md` (frontmatter `name`, `description`), plus `scripts/` and `tests/` if needed.
+2. In `SKILL.md`, call scripts as `"<skill-dir>/scripts/…"` (Claude Code states the "Base directory for this skill" when it loads a skill) instead of a hardcoded `~/.claude/...` path, so the skill works at both user and project level.
+3. Add tests as `skills/<name>/tests/test-*.sh` and run `bash tests/run-all.sh`.
+4. Commit; the installer picks up every directory in `skills/` that has a `SKILL.md`.
 
-## Test
+## Tests
 
 ```bash
 bash tests/run-all.sh
 ```
 
-`tests/test-install.sh` chạy installer trong một HOME giả, không đụng `~/.claude` thật.
+`tests/test-install.sh` runs the installer in a fake HOME and never touches your real `~/.claude`.

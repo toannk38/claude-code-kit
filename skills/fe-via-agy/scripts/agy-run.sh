@@ -1,43 +1,43 @@
 #!/usr/bin/env bash
-# fe-via-agy: cho agy (Antigravity CLI) code task frontend trước, Claude review + fix sau.
+# fe-via-agy: let agy (Antigravity CLI) code the frontend task first; Claude reviews + fixes afterwards.
 #
-# Cách dùng: agy-run.sh <prompt-file> [task-id] [mức]
-#   task-id mặc định = 8 ký tự đầu sha1 của prompt-file.
-#   mức = standard (mặc định) | advanced | complex | mức khác khai báo trong ../models.conf
-#            agy-run.sh --check    in cấu hình và đối chiếu slug với `agy models`
+# Usage: agy-run.sh <prompt-file> [task-id] [level]
+#   task-id defaults to the first 8 characters of the prompt-file's sha1.
+#   level = standard (default) | advanced | complex | any other level declared in ../models.conf
+#            agy-run.sh --check    print the configuration and check the slugs against `agy models`
 #
-# Model, effort, timeout của từng mức nằm trong ../models.conf.
+# Model, effort and timeout for each level are in ../models.conf.
 #
-# Biến môi trường:
-#   AGY_MODELS      danh sách slug đầy đủ, ghi đè model của mức (vd "gemini-4-neon-high")
-#   AGY_TIMEOUT     giây cho mỗi model, ghi đè timeout của mức
-#   AGY_CONF        file cấu hình khác thay cho ../models.conf
-#   AGY_EXTRA_ARGS  flag thêm cho agy (mặc định rỗng). Đừng truyền --settings ở đây: script đã tự truyền.
-#   AGY_SETTINGS    settings gốc (mặc định ~/.gemini/antigravity-cli/settings.json)
+# Environment variables:
+#   AGY_MODELS      list of full slugs, overrides the level's models (e.g. "gemini-4-neon-high")
+#   AGY_TIMEOUT     seconds per model, overrides the level's timeout
+#   AGY_CONF        another configuration file instead of ../models.conf
+#   AGY_EXTRA_ARGS  extra flags for agy (default empty). Do not pass --settings here: the script already does.
+#   AGY_SETTINGS    base settings (default ~/.gemini/antigravity-cli/settings.json)
 #
-# Kết quả:
-#   exit 0  AGY_OK model=<slug> level=<mức> task=<id> log=<path>   (+ 60 dòng cuối log)
-#           (+ AGY_WARN / AGY_DENIED / AGY_ALLOW_CMD khi có lệnh shell bị chặn: gửi lệnh thêm quyền cho user)
-#   exit 3  AGY_ALL_FAILED level=<mức> task=<id>                   (+ lý do lỗi từng model)
-#   exit 1  sai tham số / cấu hình, hoặc AGY_SPEC_ERROR (spec thiếu mục "File được phép sửa/tạo") | exit 2 không phải git repo
-# Cả exit 0 và 3 đều touch <workdir>/.claude/.agy-ran-<task-id> (hook require-agy.sh đọc marker này).
+# Results:
+#   exit 0  AGY_OK model=<slug> level=<level> task=<id> log=<path>   (+ last 60 log lines)
+#           (+ AGY_WARN / AGY_DENIED / AGY_ALLOW_CMD when a shell command was blocked: send the grant command to the user)
+#   exit 3  AGY_ALL_FAILED level=<level> task=<id>                   (+ failure reason per model)
+#   exit 1  bad arguments / configuration, or AGY_SPEC_ERROR (the spec has no "Files/folders allowed to edit/create" section) | exit 2 not a git repo
+# Both exit 0 and 3 touch <workdir>/.claude/.agy-ran-<task-id> (the require-agy.sh hook reads this marker).
 #
-# Ghi chú:
-# - agy không có flag --cwd: script cd vào workdir rồi mới gọi agy (agy lấy cwd làm workspace).
-# - Không dùng --dangerously-skip-permissions. agy 1.5.x headless (permission_mode request-review) TỰ TỪ CHỐI
-#   mọi công cụ không khớp permissions.allow, kể cả write_file, và một lần bị từ chối là dừng cả lượt.
-#   Vì vậy mỗi lượt script tạo settings riêng = settings gốc + write_file(<path>) cho đúng các file trong mục
-#   "File được phép sửa/tạo" của spec (agy-write-rules.sh), truyền qua --settings (chỉ cho phiên đó, không ghi đè
-#   settings gốc). Lưu ý: --settings THAY THẾ cả khoá permissions nên phải gộp từ settings gốc.
-#   Rule write_file nhận đường dẫn tuyệt đối chính xác hoặc tiền tố thư mục; KHÔNG nhận glob (* **).
-# - Đã kiểm tra: agy -p chạy bình thường khi không có TTY, không cần bọc `script`.
+# Notes:
+# - agy has no --cwd flag: the script cds into the workdir before calling agy (agy uses cwd as its workspace).
+# - Does not use --dangerously-skip-permissions. Headless agy 1.5.x (permission_mode request-review) AUTOMATICALLY DENIES
+#   every tool that does not match permissions.allow, including write_file, and one denial stops the whole run.
+#   So for each run the script builds its own settings = base settings + write_file(<path>) for exactly the files in the
+#   spec's "Files/folders allowed to edit/create" section (agy-write-rules.sh), passed via --settings (this session only,
+#   the base settings are not overwritten). Note: --settings REPLACES the whole permissions key, so it must be merged from the base settings.
+#   A write_file rule takes an exact absolute path or a directory prefix; it does NOT take globs (* **).
+# - Verified: agy -p works without a TTY, no need to wrap it in `script`.
 set -u
-# Tương thích macOS (BSD): dùng gtimeout/shasum khi thiếu timeout/sha1sum (brew install coreutils).
+# macOS (BSD) compatibility: use gtimeout/shasum when timeout/sha1sum are missing (brew install coreutils).
 if ! command -v timeout >/dev/null 2>&1 && command -v gtimeout >/dev/null 2>&1; then timeout() { gtimeout "$@"; }; fi
 if ! command -v sha1sum >/dev/null 2>&1; then sha1sum() { shasum -a 1 "$@"; }; fi
 
-# Langfuse (tuỳ chọn): gửi 1 trace cho lần gọi agy khi TRACE_TO_LANGFUSE=true (xem install.sh --langfuse).
-# Lỗi/thiếu uv chỉ bỏ qua, không ảnh hưởng kết quả của script.
+# Langfuse (optional): send one trace per agy call when TRACE_TO_LANGFUSE=true (see install.sh --langfuse).
+# Errors/missing uv are ignored and never affect this script's result.
 lf_trace() {
   [ "${TRACE_TO_LANGFUSE:-}" = true ] || return 0
   command -v uv >/dev/null 2>&1 || return 0
@@ -51,8 +51,8 @@ TASK_ID="${2:-}"
 LEVEL="${3:-standard}"
 CONF="${AGY_CONF:-$(cd "$(dirname "$0")/.." && pwd)/models.conf}"
 
-[ -r "$CONF" ] || { echo "AGY_CONFIG: không đọc được $CONF"; exit 1; }
-# In "<mức> <timeout> <slug>..." cho từng mức code (bỏ dòng claude): model:effort → model-effort, model:- → model.
+[ -r "$CONF" ] || { echo "AGY_CONFIG: cannot read $CONF"; exit 1; }
+# Print "<level> <timeout> <slug>..." for each coding level (skipping the claude line): model:effort → model-effort, model:- → model.
 conf_levels() {
   tr -d '\r' < "$CONF" | awk '{ sub(/#.*/, "") } NF && $1 != "claude" {
     line = $1 " " $2
@@ -62,14 +62,14 @@ conf_levels() {
 
 if [ "$PROMPT_FILE" = "--check" ]; then
   AVAIL="$(timeout 60 agy models 2>/dev/null | awk '{print $1}')"
-  [ -n "$AVAIL" ] || { echo "AGY_CONFIG: không lấy được danh sách từ 'agy models'"; exit 1; }
+  [ -n "$AVAIL" ] || { echo "AGY_CONFIG: could not get the list from 'agy models'"; exit 1; }
   BAD=0
   while read -r L T SLUGS; do
     echo "$L (timeout ${T}s)"
-    [[ "$T" =~ ^[0-9]+$ ]] || { echo "  LỖI timeout không phải số: $T"; BAD=1; }
-    [ -n "$SLUGS" ] || { echo "  LỖI chưa khai báo model"; BAD=1; }
+    [[ "$T" =~ ^[0-9]+$ ]] || { echo "  ERROR timeout is not a number: $T"; BAD=1; }
+    [ -n "$SLUGS" ] || { echo "  ERROR no model declared"; BAD=1; }
     for s in $SLUGS; do
-      if grep -qxF -- "$s" <<< "$AVAIL"; then echo "  OK  $s"; else echo "  LỖI $s không có trong 'agy models'"; BAD=1; fi
+      if grep -qxF -- "$s" <<< "$AVAIL"; then echo "  OK  $s"; else echo "  ERROR $s is not in 'agy models'"; BAD=1; fi
     done
   done < <(conf_levels)
   exit "$BAD"
@@ -77,14 +77,14 @@ fi
 
 read -r _ CONF_TIMEOUT CONF_MODELS < <(conf_levels | awk -v l="$LEVEL" '$1 == l { print; exit }')
 if [ -z "${CONF_MODELS:-}" ] || ! [[ "$CONF_TIMEOUT" =~ ^[0-9]+$ ]]; then
-  echo "AGY_CONFIG: mức '$LEVEL' không có hoặc sai định dạng trong $CONF (các mức: $(conf_levels | awk '{print $1}' | xargs))"
+  echo "AGY_CONFIG: level '$LEVEL' is missing or malformed in $CONF (levels: $(conf_levels | awk '{print $1}' | xargs))"
   exit 1
 fi
 MODELS="${AGY_MODELS:-$CONF_MODELS}"
 TIMEOUT="${AGY_TIMEOUT:-$CONF_TIMEOUT}"
 
 if [ -z "$PROMPT_FILE" ] || [ ! -s "$PROMPT_FILE" ]; then
-  echo "AGY_USAGE: agy-run.sh <prompt-file> [task-id] [mức]  (prompt-file phải tồn tại và không rỗng)"
+  echo "AGY_USAGE: agy-run.sh <prompt-file> [task-id] [level]  (prompt-file must exist and not be empty)"
   exit 1
 fi
 PROMPT_FILE="$(cd "$(dirname "$PROMPT_FILE")" && pwd)/$(basename "$PROMPT_FILE")"
@@ -92,7 +92,7 @@ PROMPT_FILE="$(cd "$(dirname "$PROMPT_FILE")" && pwd)/$(basename "$PROMPT_FILE")
 TASK_ID="$(printf '%s' "$TASK_ID" | tr -c 'A-Za-z0-9._-' '_')"
 
 if ! WORKDIR="$(git rev-parse --show-toplevel 2>/dev/null)"; then
-  echo "AGY_ERROR task=$TASK_ID: thư mục hiện tại không nằm trong git repo/worktree ($PWD)"
+  echo "AGY_ERROR task=$TASK_ID: the current directory is not inside a git repo/worktree ($PWD)"
   exit 2
 fi
 
@@ -100,9 +100,9 @@ LOG_DIR="$WORKDIR/.claude/agy-logs"
 MARKER="$WORKDIR/.claude/.agy-ran-$TASK_ID"
 mkdir -p "$LOG_DIR"
 
-# Quyền ghi theo spec + settings riêng cho lượt chạy này.
+# Write permissions from the spec + separate settings for this run.
 if ! WRITE_RULES="$(bash "$(dirname "$0")/agy-write-rules.sh" "$PROMPT_FILE" "$WORKDIR")"; then
-  echo "AGY_SPEC_ERROR task=$TASK_ID: spec cần mục '## File được phép sửa/tạo', mỗi dòng '- \`đường/dẫn\`' (tương đối với repo)."
+  echo "AGY_SPEC_ERROR task=$TASK_ID: the spec needs a '## Files/folders allowed to edit/create' section with one '- \`path\`' per line (relative to the repo)."
   exit 1
 fi
 BASE_SETTINGS="${AGY_SETTINGS:-$HOME/.gemini/antigravity-cli/settings.json}"
@@ -115,7 +115,7 @@ else
 fi
 ALLOWED_CMDS="$(jq -r '[.permissions.allow[]? | select(startswith("command(")) | sub("^command\\("; "") | sub("\\)$"; "")] | join(", ")' "$SESSION_SETTINGS")"
 
-# Dấu vân tay working tree (tracked diff + untracked + nội dung untracked), bỏ qua file của skill này.
+# Working tree fingerprint (tracked diff + untracked + untracked contents), ignoring this skill's own files.
 EXCLUDES=(':!.claude/agy-logs' ':!.claude/agy-task-*' ':!.claude/.agy-ran-*')
 snapshot() {
   (
@@ -126,24 +126,24 @@ snapshot() {
   ) | sha1sum | cut -d' ' -f1
 }
 
-# Dấu hiệu lỗi trong log (không phân biệt hoa thường). Khớp theo cụm từ báo lỗi, không theo từ đơn,
-# để task FE nói về "quota"/"rate limit" (vd QuotaCard) không bị coi nhầm là lỗi.
+# Error signs in the log (case-insensitive). Matches error phrases, not single words,
+# so an FE task about "quota"/"rate limit" (e.g. QuotaCard) is not mistaken for an error.
 ERR_RE='quota[^.]{0,40}(exceeded|exhausted|reached)|exceeded[^.]{0,20}quota|rate[ _-]?limit(ed|[^.]{0,20}(exceeded|reached|hit))|too many requests|\b429\b[^.]{0,20}(too many|error|status|code)|(status|code|http)[ :=]*429\b|resource[ _]exhausted|authentication required|not authenticated|unauthenticated|please (log|sign) ?in|invalid model|model.{0,80}(unavailable|not found|not recognized|not available)'
 
-PREAMBLE="[fe-via-agy] Bạn là frontend implementer, làm việc trong repo: $WORKDIR
-Quy tắc cứng:
-- KHÔNG chạy git commit / push / stash / reset / checkout / clean.
-- KHÔNG sửa file test (*.test.*, *.spec.*, __tests__/, tests/, e2e/) — test là acceptance criteria.
-- KHÔNG sửa backend/API, KHÔNG thêm dependency trừ khi spec cho phép, chỉ sửa trong phạm vi file spec cho phép.
-- Nếu working tree đã có thay đổi dở dang từ lần chạy trước, đọc và làm tiếp/sửa lại, không làm lại từ đầu.
-- Chế độ không tương tác: mọi thao tác ngoài quyền sau sẽ bị từ chối và LƯỢT CHẠY DỪNG NGAY, nên đừng thử.
-  + Được ghi/sửa các đường dẫn sau (ghi chỗ khác bị chặn). Đường dẫn kết thúc bằng / là thư mục: được tự tạo, chia file và thư mục con bên trong:
+PREAMBLE="[fe-via-agy] You are the frontend implementer, working in the repo: $WORKDIR
+Hard rules:
+- Do NOT run git commit / push / stash / reset / checkout / clean.
+- Do NOT edit test files (*.test.*, *.spec.*, __tests__/, tests/, e2e/) — the tests are the acceptance criteria.
+- Do NOT edit the backend/API, do NOT add dependencies unless the spec allows it, and only edit within the files the spec allows.
+- If the working tree already has unfinished changes from a previous run, read them and continue/fix them; do not start over.
+- Non-interactive mode: any action outside the permissions below is denied and THE RUN STOPS IMMEDIATELY, so do not try.
+  + You may write/edit these paths (writes anywhere else are blocked). A path ending in / is a directory: you may create and split files and subdirectories inside it:
 $(printf '%s\n' "$WRITE_RULES" | sed 's/^write_file(\(.*\))$/      \1/')
-  + Lệnh shell chỉ được dùng các lệnh bắt đầu bằng: $ALLOWED_CMDS.
-    Chạy từ thư mục gốc repo (cwd đã là repo), KHÔNG dùng 'cd ... &&', không nối lệnh bằng && ; | và không redirect.
-- KHÔNG đoán tên component, prop, hook, API, cờ lệnh hay version thư viện: chỉ dùng thứ có trong spec hoặc bạn đã đọc thấy trong repo.
-- Nếu spec thiếu hoặc mâu thuẫn, vẫn làm phần đã rõ và liệt kê phần còn lại ở cuối câu trả lời, dưới tiêu đề THIẾU THÔNG TIN, mỗi dòng một mục.
-- Khi xong: trả lời ngắn gọn các file đã sửa và những gì còn dang dở.
+  + Shell commands: only commands starting with: $ALLOWED_CMDS.
+    Run them from the repo root (cwd is already the repo), do NOT use 'cd ... &&', do not chain commands with && ; | and do not redirect.
+- Do NOT guess the names of components, props, hooks, APIs, command flags or library versions: only use what is in the spec or what you have read in the repo.
+- If the spec is incomplete or contradictory, still do the parts that are clear and list the rest at the end of your answer, under the heading MISSING INFORMATION, one item per line.
+- When done: briefly list the files you changed and anything left unfinished.
 
 --- TASK SPEC ---
 "
@@ -182,15 +182,15 @@ for MODEL in $MODELS; do
 
   REASON=""
   if [ "$RC" -eq 124 ] || [ "$RC" -eq 137 ]; then
-    REASON="timeout sau ${TIMEOUT}s"
+    REASON="timeout after ${TIMEOUT}s"
   elif [ "$RC" -ne 0 ]; then
     REASON="exit code $RC"
   elif [ "$OUT_BYTES" -eq 0 ]; then
-    REASON="output rỗng"
+    REASON="empty output"
   elif MATCH="$(sed '1,3d' "$LOG" | grep -ioE "$ERR_RE" | head -n1)" && [ -n "$MATCH" ]; then
-    REASON="log báo lỗi: '$MATCH'"
+    REASON="log reports an error: '$MATCH'"
   elif [ "$BEFORE" = "$AFTER" ]; then
-    REASON="không có thay đổi nào trong working tree"
+    REASON="no changes in the working tree"
   fi
 
   {
@@ -205,10 +205,10 @@ for MODEL in $MODELS; do
     touch "$MARKER"
     echo "AGY_OK model=$MODEL level=$LEVEL task=$TASK_ID log=$LOG"
     if [ -n "$HINT_OUT" ] || grep -qiE 'auto-denied|permission that headless mode cannot prompt' "$LOG"; then
-      echo "AGY_WARN: agy bị từ chối ít nhất một lệnh shell (không có trong permissions.allow) — kiểm tra kỹ phần còn dang dở."
+      echo "AGY_WARN: agy was denied at least one shell command (not in permissions.allow) — check carefully for unfinished parts."
       [ -n "$HINT_OUT" ] && printf '%s\n' "$HINT_OUT"
     fi
-    echo "----- 60 dòng cuối log -----"
+    echo "----- last 60 log lines -----"
     tail -n 60 "$LOG"
     exit 0
   fi

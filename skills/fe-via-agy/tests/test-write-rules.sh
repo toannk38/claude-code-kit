@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test cho scripts/agy-write-rules.sh: chạy `bash tests/test-write-rules.sh`
+# Test scripts/agy-write-rules.sh: run `bash tests/test-write-rules.sh`
 set -u
 S="$(cd "$(dirname "$0")/.." && pwd)/scripts/agy-write-rules.sh"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -11,49 +11,49 @@ check() { # name expected actual
 
 cat > "$T/spec1.md" <<'S1'
 # Task
-## Mục tiêu
-Sửa `dashboard/static/app.js` không được lấy vì nằm ngoài mục.
-## File được phép sửa/tạo
-- `dashboard/static/views/kien_thuc.js`
-- `dashboard/static/lib/toc.js` (mới)
-- `dashboard/static/style.css` (chỉ thêm luật cho `.toc-toggle`, `.toc-sub`)
-- `src/components/` (thư mục)
+## Goal
+Editing `dashboard/static/app.js` must not be picked up because it is outside the section.
+## Files/folders allowed to edit/create
+- `dashboard/static/views/knowledge.js`
+- `dashboard/static/lib/toc.js` (new)
+- `dashboard/static/style.css` (only add rules for `.toc-toggle`, `.toc-sub`)
+- `src/components/` (directory)
 - `src/pages/**/*.tsx`
 ## Stack
 - `../lib/dom.js`
 S1
-check "lấy đúng mục, token đầu mỗi dòng, thư mục, glob→thư mục cha" \
-'write_file(/repo/dashboard/static/views/kien_thuc.js)
+check "right section, first token per line, directory, glob→parent directory" \
+'write_file(/repo/dashboard/static/views/knowledge.js)
 write_file(/repo/dashboard/static/lib/toc.js)
 write_file(/repo/dashboard/static/style.css)
 write_file(/repo/src/components/)
 write_file(/repo/src/pages/)' "$(bash "$S" "$T/spec1.md" "$W")"
 
 cat > "$T/spec2.md" <<'S2'
-### 2. File/thư mục được phép sửa/tạo
+### 2. Files allowed to create
 * `web/a.ts`
 * `/etc/passwd`
-* `../ngoai.js`
+* `../outside.js`
 * `web/../../x.js`
-### 3. Khác
+### 3. Files not allowed to edit
 S2
-check "heading biến thể, bỏ đường dẫn tuyệt đối ngoài repo và có .." 'write_file(/repo/web/a.ts)' "$(bash "$S" "$T/spec2.md" "$W" 2>/dev/null)"
+check "heading variants, skips absolute paths outside the repo, .. and 'not allowed' sections" 'write_file(/repo/web/a.ts)' "$(bash "$S" "$T/spec2.md" "$W" 2>/dev/null)"
 
 cat > "$T/spec3.md" <<'S3'
 ## File được phép sửa/tạo
 - `/repo/web/b.ts`
 S3
-check "đường dẫn tuyệt đối trong repo giữ nguyên" 'write_file(/repo/web/b.ts)' "$(bash "$S" "$T/spec3.md" "$W")"
+check "absolute path inside the repo kept as is; Vietnamese heading still accepted" 'write_file(/repo/web/b.ts)' "$(bash "$S" "$T/spec3.md" "$W")"
 
-printf '## Mục tiêu\nabc\n' > "$T/spec4.md"
-bash "$S" "$T/spec4.md" "$W" >/dev/null 2>&1; check "không có mục → exit 4" 4 "$?"
+printf '## Goal\nabc\n' > "$T/spec4.md"
+bash "$S" "$T/spec4.md" "$W" >/dev/null 2>&1; check "no section → exit 4" 4 "$?"
 
-printf 'x\r\n## File được phép sửa/tạo\r\n- `a/b.js`\r\n' > "$T/spec5.md"
+printf 'x\r\n## Files/folders allowed to edit/create\r\n- `a/b.js`\r\n' > "$T/spec5.md"
 check "CRLF" 'write_file(/repo/a/b.js)' "$(bash "$S" "$T/spec5.md" "$W")"
 
 mkdir -p "$T/wd/src/shared"
-printf '## File/thư mục được phép sửa/tạo\n- `src/shared`\n- `src/new/`\n' > "$T/spec6.md"
-check "thư mục có sẵn thiếu / được thêm /, thư mục mới giữ nguyên" "write_file($T/wd/src/shared/)
+printf '## Files/folders allowed to edit/create\n- `src/shared`\n- `src/new/`\n' > "$T/spec6.md"
+check "existing directory without / gets one, new directory kept as is" "write_file($T/wd/src/shared/)
 write_file($T/wd/src/new/)" "$(bash "$S" "$T/spec6.md" "$T/wd")"
 
 exit $fail

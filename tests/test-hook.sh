@@ -8,14 +8,14 @@ fail=0
 run() { printf '{"tool_input":{"file_path":"%s"},"cwd":"%s"}' "$1" "$R" | bash "$H" >/dev/null 2>&1; echo $?; }
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (expected $2, got $3)"; fail=1; fi; }
 
-check "file không phải FE → cho phép"      0 "$(run "$R/src/app.py")"
-check "FE chưa có marker → chặn"           2 "$(run "$R/src/App.tsx")"
-check "đuôi viết hoa vẫn bị kiểm tra"       2 "$(run "$R/src/Page.CSS")"
-check "file test → cho phép"               0 "$(run "$R/src/App.test.tsx")"
-check "docs/ → cho phép"                   0 "$(run "$R/docs/x.html")"
-check "ngoài git repo → cho phép"          0 "$(run "$T/x.html")"
+check "non-FE file → allowed"              0 "$(run "$R/src/app.py")"
+check "FE without a marker → blocked"      2 "$(run "$R/src/App.tsx")"
+check "uppercase extension still checked"  2 "$(run "$R/src/Page.CSS")"
+check "test file → allowed"                0 "$(run "$R/src/App.test.tsx")"
+check "docs/ → allowed"                    0 "$(run "$R/docs/x.html")"
+check "outside a git repo → allowed"       0 "$(run "$T/x.html")"
 mkdir -p "$R/.claude" && touch "$R/.claude/.fe-bugfix-a"
-check "có marker .fe-bugfix → cho phép"    0 "$(run "$R/src/App.tsx")"
+check ".fe-bugfix marker → allowed"        0 "$(run "$R/src/App.tsx")"
 rm "$R/.claude/.fe-bugfix-a"; touch "$R/.claude/.agy-ran-t1"
-check "có marker .agy-ran → cho phép"      0 "$(run "$R/src/App.vue")"
+check ".agy-ran marker → allowed"          0 "$(run "$R/src/App.vue")"
 exit $fail

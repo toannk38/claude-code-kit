@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Chạy toàn bộ test của kit: bash tests/run-all.sh
+# Run all of the kit's tests: bash tests/run-all.sh
 cd "$(dirname "$0")/.." || exit 1
 rc=0
 for t in tests/test-*.sh skills/*/tests/test-*.sh; do

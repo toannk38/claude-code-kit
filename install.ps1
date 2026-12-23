@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-  claude-code-kit installer cho Windows (PowerShell). Gọi install.sh qua Git Bash.
+  claude-code-kit installer for Windows (PowerShell). Calls install.sh through Git Bash.
 
 .DESCRIPTION
-  Skill và hook của kit là script bash, và Claude Code trên Windows cũng chạy lệnh qua Git Bash,
-  nên Git for Windows là bắt buộc. Script này tìm bash.exe, kiểm tra jq rồi chuyển tham số cho install.sh
-  (luôn --mode copy trên Windows).
+  The kit's skills and hook are bash scripts, and Claude Code on Windows also runs commands through Git Bash,
+  so Git for Windows is required. This script finds bash.exe, checks for jq, then passes its arguments to install.sh
+  (always --mode copy on Windows).
 
 .EXAMPLE
   .\install.ps1                                   # level user (~\.claude)
@@ -41,10 +41,10 @@ function Find-GitBash {
 
 $bash = Find-GitBash
 if (-not $bash) {
-  Write-Error "Không tìm thấy Git Bash. Cài Git for Windows: winget install Git.Git  (rồi mở lại PowerShell)"
+  Write-Error "Git Bash not found. Install Git for Windows: winget install Git.Git  (then reopen PowerShell)"
 }
 if (-not (Get-Command jq -ErrorAction SilentlyContinue)) {
-  Write-Warning "Chưa có jq trong PATH. Cài: winget install jqlang.jq  (mở lại terminal sau khi cài)"
+  Write-Warning "jq is not in PATH. Install it: winget install jqlang.jq  (reopen the terminal afterwards)"
 }
 
 $kit = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -56,7 +56,7 @@ if ($ClaudeMd) { $argsList += '--claude-md' }
 if ($Uninstall) { $argsList += '--uninstall' }
 if ($DryRun) { $argsList += '--dry-run' }
 
-# Dùng HOME của Windows (C:\Users\<you>) để ~/.claude trùng với thư mục Claude Code dùng.
+# Use the Windows HOME (C:\Users\<you>) so ~/.claude is the same directory Claude Code uses.
 if (-not $env:HOME) { $env:HOME = $env:USERPROFILE }
 $env:CHERE_INVOKING = '1'
 & $bash @argsList

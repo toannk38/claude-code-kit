@@ -3,127 +3,127 @@ name: fe-via-agy
 description: Use for every frontend task that BUILDS or CHANGES UI — a new feature/page/component/view/form, or changing layout, styling (CSS/SCSS/Tailwind), markup, visual design, responsive behaviour — in React, Vue, Svelte, Next/Nuxt or plain HTML/CSS/JS/TS, before writing that code. agy (Antigravity CLI, Gemini models set per level in models.conf) writes the code first; Claude reviews, verifies and fixes; Claude codes it itself only after AGY_ALL_FAILED. NOT for logic bug fixes in frontend code (wrong state, event handling, data flow, validation, API calls, crashes) — Claude fixes those directly (use .fe-bugfix marker for the hook). Applies inside Superpowers executing-plans and subagent-driven-development (tasks labelled [FE → fe-via-agy]). Not for brainstorming or writing-plans.
 ---
 
-# fe-via-agy: agy code trước, Claude review + fix
+# fe-via-agy: agy codes first, Claude reviews + fixes
 
-agy không thấy hội thoại này. Nó chỉ thấy file spec bạn viết và repo.
+agy does not see this conversation. It only sees the spec file you write and the repo.
 
-## Phạm vi: task nào đi qua agy
-| Đi qua agy (skill này) | Claude tự sửa (KHÔNG dùng agy) |
+## Scope: which tasks go through agy
+| Through agy (this skill) | Claude fixes directly (do NOT use agy) |
 |---|---|
-| Tính năng mới có giao diện: page, component, view, form, modal… | Bug logic: state sai, event handler, data flow, validation, gọi API, xử lý lỗi, crash, race condition |
-| Chỉnh giao diện: layout, style, markup, responsive, thiết kế lại component | Bug type/build/lint, refactor không đổi giao diện |
-| Bug giao diện cần chỉnh layout/style/markup đáng kể | Sửa logic mà chỉ kèm chỉnh markup rất nhỏ (thêm 1 attribute, đổi 1 prop) |
+| New feature with a UI: page, component, view, form, modal… | Logic bug: wrong state, event handler, data flow, validation, API call, error handling, crash, race condition |
+| UI change: layout, style, markup, responsive, component redesign | Type/build/lint bug, refactor that does not change the UI |
+| UI bug that needs significant layout/style/markup changes | Logic fix with only a tiny markup change (adding 1 attribute, changing 1 prop) |
 
-Không chắc thì hỏi: "Sau khi xong, giao diện có trông khác hoặc có màn hình/thành phần mới không?" Có → agy. Không → Claude.
+If unsure, ask: "When this is done, will the UI look different or have a new screen/component?" Yes → agy. No → Claude.
 
-**Bug logic (Claude tự sửa):** theo superpowers:systematic-debugging / TDD như bình thường. Trước khi sửa file FE, tạo marker cho hook rồi xoá khi xong:
+**Logic bugs (Claude fixes directly):** follow superpowers:systematic-debugging / TDD as usual. Before editing an FE file, create a marker for the hook, then delete it when done:
 ```bash
-mkdir -p .claude && touch .claude/.fe-bugfix-<id>    # id ngắn, vd bug-cart-total
-# ... sửa, verify ...
+mkdir -p .claude && touch .claude/.fe-bugfix-<id>    # short id, e.g. bug-cart-total
+# ... fix, verify ...
 rm -f .claude/.fe-bugfix-<id>
 ```
-Không dùng marker này để né agy cho tính năng mới hay chỉnh giao diện.
+Do not use this marker to avoid agy for a new feature or a UI change.
 
-## Model theo giai đoạn
-Model, effort, timeout nằm trong `models.conf` cạnh file này. Đọc file đó khi cần biết giá trị hiện tại; user muốn đổi model thì sửa file đó rồi chạy `agy-run.sh --check`.
+## Model per phase
+Models, effort and timeouts are in `models.conf` next to this file. Read that file when you need the current values; if the user wants to change models, edit that file and run `agy-run.sh --check`.
 
-| Giai đoạn | Mức | Ai làm |
+| Phase | Level | Who |
 |---|---|---|
-| Đọc yêu cầu, plan, spec (bước 1–3), review + fix (bước 5) | `claude` | Claude của phiên hiện tại. Khi dispatch subagent cho task FE: `inherit` → không truyền `model`/`effort`, kể cả khi skill khác bảo luôn ghi rõ model; giá trị khác → truyền đúng giá trị đó. |
-| Code (bước 4) | `standard` | agy, model nhẹ, effort medium. |
-| Code (bước 4) | `advanced` | agy, model nhẹ, effort high. |
-| Code (bước 4) | `complex` | agy, Neon. |
+| Reading requirements, plan, spec (steps 1–3), review + fix (step 5) | `claude` | Claude in the current session. When dispatching a subagent for an FE task: `inherit` → do not pass `model`/`effort`, even when another skill says to always state the model; any other value → pass exactly that value. |
+| Code (step 4) | `standard` | agy, light model, medium effort. |
+| Code (step 4) | `advanced` | agy, light model, high effort. |
+| Code (step 4) | `complex` | agy, Neon. |
 
-Xét từ trên xuống, dừng ở mức đầu tiên khớp:
-1. `complex`: user/plan yêu cầu thiết kế chỉn chu (landing page, màn hình chính, bám sát mockup/Figma, dựng hoặc đổi design system); đổi layout dùng chung của nhiều trang; hoặc task có từ hai dấu hiệu `advanced` trở lên mà không tách nhỏ được.
-2. `advanced`: có một dấu hiệu: state phức tạp (nhiều nguồn state, optimistic update, form nhiều bước phụ thuộc nhau); tương tác phức tạp (kéo thả, canvas/SVG tự vẽ, animation nhiều bước, virtual scroll); sửa nhiều file phải khớp interface/state với nhau.
-3. `standard`: còn lại, gồm component, form, CRUD, chỉnh style, và thay đổi lặp lại giống nhau trên nhiều file.
+Check from top to bottom and stop at the first level that matches:
+1. `complex`: the user/plan asks for a polished design (landing page, main screen, close match to a mockup/Figma, building or changing a design system); a layout shared by many pages changes; or the task has two or more `advanced` signs and cannot be split.
+2. `advanced`: there is one sign: complex state (several state sources, optimistic updates, a multi-step form with dependent steps); complex interaction (drag and drop, hand-drawn canvas/SVG, multi-step animation, virtual scroll); edits to several files whose interfaces/state must match each other.
+3. `standard`: everything else, including components, forms, CRUD, style changes, and the same repeated change across many files.
 
-Plan ghi sẵn mức cho task thì dùng mức đó. Task gấp không phải dấu hiệu để đổi mức.
+If the plan already states a level for the task, use that level. Urgency is not a reason to change the level.
 
-## Quy tắc cứng (với task trong phạm vi agy)
-- KHÔNG tự viết code FE (trừ file test) trước khi chạy `agy-run.sh` cho task đó.
-- Chỉ tự code FE khi nhận `AGY_ALL_FAILED`.
-- Hook `require-agy.sh` (`~/.claude/hooks/` hoặc `.claude/hooks/` của dự án) chặn Edit/Write file `.tsx .jsx .vue .svelte .css .scss .html` trong git repo nếu chưa có marker `.claude/.agy-ran-*` hoặc `.claude/.fe-bugfix-*` (mới hơn 60 phút). Với task trong phạm vi agy, bị chặn nghĩa là bạn đang đi tắt: quay lại bước 1. Không tự `touch` marker `.agy-ran-*` để lách hook. Ngoại lệ duy nhất: review/fix của task agy ĐÃ chạy kéo dài quá 60 phút thì được `touch .claude/.agy-ran-<task-id>` của chính task đó.
-- `.js/.ts` thuần UI không bị hook kiểm tra nhưng vẫn theo skill này.
+## Hard rules (for tasks in agy's scope)
+- Do NOT write FE code yourself (except test files) before running `agy-run.sh` for that task.
+- Only write FE code yourself after getting `AGY_ALL_FAILED`.
+- The `require-agy.sh` hook (`~/.claude/hooks/` or the project's `.claude/hooks/`) blocks Edit/Write on `.tsx .jsx .vue .svelte .css .scss .html` files in a git repo when there is no `.claude/.agy-ran-*` or `.claude/.fe-bugfix-*` marker (newer than 60 minutes). For a task in agy's scope, being blocked means you are taking a shortcut: go back to step 1. Do not `touch` an `.agy-ran-*` marker yourself to get around the hook. The only exception: when the review/fix of a task agy HAS already run takes longer than 60 minutes, you may `touch .claude/.agy-ran-<task-id>` for that same task.
+- UI-only `.js/.ts` files are not checked by the hook but still follow this skill.
 
-## Các bước
+## Steps
 
-Chạy mọi lệnh từ thư mục gốc của repo/worktree đang làm (Superpowers worktree cũng vậy).
+Run every command from the root of the repo/worktree you are working in (Superpowers worktrees too).
 
 ### 1. Base
 ```bash
 BASE=$(git rev-parse HEAD); git status --porcelain
 ```
-Ghi lại cả hai. KHÔNG commit WIP. Chọn `TASK_ID` ngắn, duy nhất (vd `task3-login-form`; trong plan dùng số task).
+Note both. Do NOT commit WIP. Choose a short, unique `TASK_ID` (e.g. `task3-login-form`; in a plan, use the task number).
 
-### 2. TDD (khi đang theo superpowers:test-driven-development)
-- Claude tự viết test và chạy thấy FAIL (RED) như bình thường. Hook cho phép file test.
-- agy chỉ viết implementation để test pass. Đường dẫn test + lệnh chạy test đưa vào spec làm acceptance criteria.
+### 2. TDD (when following superpowers:test-driven-development)
+- Claude writes the tests and watches them FAIL (RED) as usual. The hook allows test files.
+- agy only writes the implementation that makes the tests pass. Put the test paths + the test command in the spec as acceptance criteria.
 
 ### 3. Spec: `.claude/agy-task-<TASK_ID>.md`
-Mỗi spec chứa đúng một task: trích phần của task đó, không dán cả plan (model nhẹ dễ bỏ sót yêu cầu khi chỉ dẫn dài). Task quá lớn thì tách thành nhiều spec, mỗi spec một `TASK_ID`, chạy tuần tự.
+Each spec contains exactly one task: extract that task's part, do not paste the whole plan (light models easily miss requirements when instructions are long). If a task is too big, split it into several specs, each with its own `TASK_ID`, and run them sequentially.
 
-Phải tự đủ ngữ cảnh. Trước khi viết, đọc `package.json` (scripts, framework, version), 1–2 component có sẵn cùng loại, design tokens/theme, cấu trúc thư mục. Gồm:
-1. **Mục tiêu**: trích nguyên văn task trong plan/brief nếu có, kèm interface (props, tên export, kiểu) mà task khác dùng.
-2. **File/thư mục được phép sửa/tạo**: bắt buộc có heading `## File/thư mục được phép sửa/tạo`, mỗi dòng `` - `đường/dẫn` `` (tương đối với repo; token `...` đầu tiên của dòng là đường dẫn). Script cấp quyền `write_file` cho agy **chỉ đúng các đường dẫn đó**; agy ghi ra ngoài thì bị từ chối và dừng cả lượt, nên cấp đủ rộng để nó tự chia file:
-   - Tính năng/component mới: ghi **thư mục** của tính năng, kèm `/`, tính cả thư mục con (vd `` - `src/features/profile/` ``). Thư mục chưa có cũng được.
-   - Thư mục dùng chung mà task cần thêm file (hooks, types, styles, i18n, assets): ghi thêm thư mục đó.
-   - File lẻ ngoài các thư mục trên (route, barrel `index.ts`, theme): ghi từng file.
-   - Không cấp gốc repo, cả `src/`, thư mục backend/API hay thư mục chỉ chứa test. Thư mục được cấp có sẵn file không nên đụng thì ghi rõ tên các file đó ở mục Ràng buộc.
-   - Glob bị thu về thư mục cha. Thiếu mục này thì script dừng với `AGY_SPEC_ERROR`.
-3. **Stack + convention**: framework/version, styling (Tailwind/CSS modules/…), component/hook có sẵn nên tái dùng (kèm đường dẫn), design tokens, quy ước đặt tên, i18n nếu có. Ghi đúng tên và chữ ký thật của component, props, hook, API, kiểu dữ liệu, kèm version thư viện (lấy từ code và `package.json`, không ghi theo trí nhớ).
-4. **Ràng buộc**: không sửa backend/API, không sửa file test, không thêm dependency trừ khi spec cho phép, không commit; xử lý loading/error/empty state; a11y cơ bản (label, alt, role, focus, keyboard).
-5. **Acceptance criteria + lệnh test cần pass** (đường dẫn file test, lệnh lint/typecheck/test). Viết lệnh chạy được từ thư mục gốc repo, không `cd ... &&` (vd `node --test dashboard/static/tests/`), và lệnh phải có trong `permissions.allow` của agy, nếu không agy bị chặn và dừng.
+It must be self-contained. Before writing it, read `package.json` (scripts, framework, versions), 1–2 existing components of the same kind, the design tokens/theme, and the directory structure. Include:
+1. **Goal**: quote the task from the plan/brief verbatim if there is one, plus the interfaces (props, export names, types) that other tasks use.
+2. **Files/folders allowed to edit/create**: the heading `## Files/folders allowed to edit/create` is required, with one `` - `the/path` `` per line (relative to the repo; the first `...` token on the line is the path). The script grants agy `write_file` permission for **exactly those paths only**; if agy writes anywhere else it is denied and the whole run stops, so grant enough for it to split files on its own:
+   - New feature/component: list the feature's **directory**, with a trailing `/`, which includes subdirectories (e.g. `` - `src/features/profile/` ``). It may not exist yet.
+   - Shared directories where the task needs new files (hooks, types, styles, i18n, assets): list those directories too.
+   - Single files outside those directories (route, barrel `index.ts`, theme): list each file.
+   - Do not grant the repo root, all of `src/`, backend/API directories or test-only directories. If a granted directory already has files that must not be touched, name those files in the Constraints section.
+   - A glob is reduced to its parent directory. Without this section the script stops with `AGY_SPEC_ERROR`.
+3. **Stack + conventions**: framework/versions, styling (Tailwind/CSS modules/…), existing components/hooks to reuse (with paths), design tokens, naming conventions, i18n if any. Write the real names and signatures of components, props, hooks, APIs and data types, plus library versions (taken from the code and `package.json`, not from memory).
+4. **Constraints**: do not edit the backend/API, do not edit test files, do not add dependencies unless the spec allows it, do not commit; handle loading/error/empty states; basic a11y (label, alt, role, focus, keyboard).
+5. **Acceptance criteria + test commands that must pass** (test file paths, lint/typecheck/test commands). Write commands that run from the repo root, without `cd ... &&` (e.g. `node --test dashboard/static/tests/`), and the commands must be in agy's `permissions.allow`, otherwise agy is blocked and stops.
 
-### 4. Chạy agy
+### 4. Run agy
 ```bash
 bash "<skill-dir>/scripts/agy-run.sh" .claude/agy-task-<TASK_ID>.md <TASK_ID> <standard|advanced|complex>
 ```
-- `<skill-dir>` là "Base directory for this skill" mà Claude Code hiển thị khi nạp skill (level user: `~/.claude/skills/fe-via-agy`; level dự án: `.claude/skills/fe-via-agy`).
-- Gọi Bash với `timeout: 2400000`. Nếu công cụ vẫn giới hạn thấp hơn, chạy `run_in_background: true` và chờ thông báo hoàn tất, không poll.
-- Script thử lần lượt các model của mức đó trong `models.conf`; ghi đè một lần bằng `AGY_MODELS` (slug đầy đủ) và `AGY_TIMEOUT`. Log: `.claude/agy-logs/`.
-- Model sau chạy trên working tree mà model trước có thể đã sửa dở (script không revert). Khi review, xem cả hai log.
-- Exit 1 (`AGY_USAGE`/`AGY_CONFIG`/`AGY_SPEC_ERROR`): agy chưa chạy. Sửa tham số hoặc spec rồi chạy lại; nếu `models.conf` sai thì báo user. Đây không phải `AGY_ALL_FAILED`.
-- Exit 2 (không phải git repo): skill không áp dụng được, làm theo kịch bản gốc và nói rõ với user.
+- `<skill-dir>` is the "Base directory for this skill" that Claude Code shows when it loads the skill (user level: `~/.claude/skills/fe-via-agy`; project level: `.claude/skills/fe-via-agy`).
+- Call Bash with `timeout: 2400000`. If the tool still enforces a lower limit, use `run_in_background: true` and wait for the completion notification; do not poll.
+- The script tries that level's models from `models.conf` in order; override once with `AGY_MODELS` (full slugs) and `AGY_TIMEOUT`. Logs: `.claude/agy-logs/`.
+- A later model runs on a working tree that an earlier model may have left half-edited (the script does not revert). When reviewing, read both logs.
+- Exit 1 (`AGY_USAGE`/`AGY_CONFIG`/`AGY_SPEC_ERROR`): agy has not run. Fix the arguments or the spec and run again; if `models.conf` is wrong, tell the user. This is not `AGY_ALL_FAILED`.
+- Exit 2 (not a git repo): the skill cannot be applied; follow the original workflow and tell the user so.
 
 ### 5. `AGY_OK` → review + fix
-1. Chạy lint, typecheck, test, build có trong dự án (đọc `package.json` scripts). Đọc output thật.
-2. `git diff $BASE` và `git status --porcelain` (gồm file mới). Tìm: sửa ngoài phạm vi, import/API/component/prop bịa, xoá nhầm code, hardcode (màu, chuỗi, URL thay vì token/i18n/config), sửa file test, dependency mới, `console.log`/code thừa. Câu trả lời của agy có mục `THIẾU THÔNG TIN` thì xử lý từng dòng: tra code/plan rồi tự bổ sung; chỉ hỏi user khi đó là quyết định của user. Có `AGY_WARN` thì agy đã bị chặn một lệnh shell: kiểm tra phần dang dở. Khi output có `AGY_DENIED` + `AGY_ALLOW_CMD` (cả lúc OK lẫn `AGY_ALL_FAILED`): **không tự chạy** dòng lệnh thêm quyền (nó sửa cấu hình chung của user); gửi nguyên văn cho user kèm danh sách lệnh bị chặn và cảnh báo ⚠ nếu có. Log (`.claude/agy-logs/*.log`) giờ liệt kê từng công cụ agy gọi (`[run_command ERROR] <lệnh>` = bị chặn); file `.jsonl` cùng tên là output gốc.
-3. Kiểm UI: loading/error/empty state, responsive, a11y cơ bản. Có Playwright/e2e thì chạy.
-4. Tự sửa đến khi sạch. Code agy sửa ngoài phạm vi thì revert đúng phần đó (`git checkout $BASE -- <file>` chỉ với file vốn sạch ở base, hoặc sửa tay). Không sửa test cho khớp code; test sai thì báo user.
+1. Run the lint, typecheck, test and build commands the project has (read the `package.json` scripts). Read the real output.
+2. `git diff $BASE` and `git status --porcelain` (including new files). Look for: out-of-scope edits, made-up imports/APIs/components/props, code deleted by mistake, hardcoding (colours, strings, URLs instead of tokens/i18n/config), edited test files, new dependencies, `console.log`/leftover code. If agy's answer has a `MISSING INFORMATION` section, handle each line: look it up in the code/plan and fill it in yourself; only ask the user when it is the user's decision. `AGY_WARN` means agy had a shell command blocked: check for unfinished parts. When the output has `AGY_DENIED` + `AGY_ALLOW_CMD` (on OK as well as `AGY_ALL_FAILED`): **do not run** the permission command yourself (it edits the user's global configuration); send it verbatim to the user with the list of blocked commands and the ⚠ warnings if any. The log (`.claude/agy-logs/*.log`) lists every tool agy called (`[run_command ERROR] <command>` = blocked); the `.jsonl` file with the same name is the raw output.
+3. Check the UI: loading/error/empty states, responsive, basic a11y. If there is Playwright/e2e, run it.
+4. Fix until clean. Revert out-of-scope edits by agy, only those parts (`git checkout $BASE -- <file>` only for files that were clean at base, otherwise edit by hand). Do not change tests to fit the code; if a test is wrong, tell the user.
 
 ### 6. `AGY_ALL_FAILED`
-- Báo user 1 dòng: model nào lỗi, lý do, đường dẫn log (lấy từ output script).
-- Claude tự implement theo kịch bản gốc (TDD/Superpowers), verify đầy đủ như bước 5.1 và 5.3. Marker đã được tạo nên hook cho phép.
+- Tell the user in 1 line: which models failed, why, and the log path (from the script output).
+- Claude implements it with the original workflow (TDD/Superpowers) and verifies fully as in steps 5.1 and 5.3. The marker has been created, so the hook allows it.
 
-### 7. Kết thúc task
+### 7. Finish the task
 ```bash
 rm -f .claude/.agy-ran-<TASK_ID> .claude/agy-task-<TASK_ID>.md
 ```
-- fe-via-agy không tự commit. Commit theo bước commit của plan/workflow đang chạy (Superpowers), chỉ `git add` file của task, không bao giờ add `.claude/agy-*`. Kiểm tra `git status` trước khi commit.
-- Log trong `.claude/agy-logs/` giữ lại (installer đã thêm vào gitignore global hoặc `.gitignore` của dự án).
+- fe-via-agy never commits by itself. Commit according to the commit step of the plan/workflow in progress (Superpowers), only `git add` the task's files, and never add `.claude/agy-*`. Check `git status` before committing.
+- Keep the logs in `.claude/agy-logs/` (the installer already added them to the global gitignore or the project's `.gitignore`).
 
-### 8. Báo cáo (trong report task/ tin nhắn cuối)
-- Ai code: `agy <slug>, mức <level>` (lấy từ dòng `AGY_OK`) hay `Claude (AGY_ALL_FAILED: <lý do>)`.
-- Danh sách bug/vấn đề Claude đã sửa trong code agy (mỗi dòng một mục, file:dòng).
-- Kết quả lint / typecheck / test / build (lệnh + kết quả). Superpowers implementer: ghi vào report file, kèm TDD evidence như template yêu cầu.
+### 8. Report (in the task report / final message)
+- Who coded: `agy <slug>, level <level>` (from the `AGY_OK` line) or `Claude (AGY_ALL_FAILED: <reason>)`.
+- List of bugs/problems Claude fixed in agy's code (one item per line, file:line).
+- Lint / typecheck / test / build results (command + result). Superpowers implementer: write them in the report file, with the TDD evidence the template requires.
 
-## Khi chạy trong Superpowers
-- Task FE chạy TUẦN TỰ, không song song: mọi agy dùng chung working tree. Không dispatch hai implementer FE cùng lúc.
-- subagent-driven-development: implementer subagent của task FE chạy skill này (controller ghi trong dispatch prompt). Implementer vẫn commit theo plan và viết report như template. Task reviewer và final review của Superpowers giữ nguyên.
-- executing-plans: Claude là implementer. Bước "Implement" của task FE = bước 3–5 của skill này. `task-start`/`task-done`, ledger, commit giữ nguyên.
-- Review ở skill này chỉ nhằm code chạy đúng và pass verify. Review tổng thể (spec compliance, chất lượng, whole-branch) do task reviewer / code-reviewer / verification-before-completion của Superpowers làm, không làm trùng.
-- Task bug logic trong plan (không có nhãn `[FE → fe-via-agy]`) hoặc trong systematic-debugging: Claude/implementer tự sửa, dùng marker `.fe-bugfix-*`.
-- brainstorming và writing-plans KHÔNG gọi agy (mockup trong `.superpowers/brainstorm/` được hook bỏ qua). Chỉ gọi ở bước implement.
+## When running inside Superpowers
+- FE tasks run SEQUENTIALLY, never in parallel: every agy run shares the same working tree. Do not dispatch two FE implementers at the same time.
+- subagent-driven-development: the implementer subagent of an FE task runs this skill (the controller says so in the dispatch prompt). The implementer still commits per the plan and writes the report per the template. The Superpowers task reviewer and final review stay as they are.
+- executing-plans: Claude is the implementer. The "Implement" step of an FE task = steps 3–5 of this skill. `task-start`/`task-done`, ledger and commits stay as they are.
+- The review in this skill only makes sure the code works and passes verification. The overall review (spec compliance, quality, whole-branch) is done by the Superpowers task reviewer / code-reviewer / verification-before-completion; do not duplicate it.
+- Logic bug tasks in a plan (without the `[FE → fe-via-agy]` label) or in systematic-debugging: Claude/the implementer fixes them directly, using the `.fe-bugfix-*` marker.
+- brainstorming and writing-plans do NOT call agy through this skill (mockups in `.superpowers/brainstorm/` are ignored by the hook). It is only called at the implement step.
 
-## Sai lầm thường gặp
-| Ý nghĩ | Thực tế |
+## Common mistakes
+| Thought | Reality |
 |---|---|
-| "Sửa CSS 1 dòng, gọi agy làm gì" | Vẫn là chỉnh giao diện. Chạy agy; nhỏ thì nó xong nhanh. |
-| "Bug trong component, gọi agy sửa" | Bug logic → Claude tự sửa (marker `.fe-bugfix-*`). agy chỉ cho tính năng mới / chỉnh giao diện. |
-| "Tính năng mới nhưng gọi là fix cho nhanh" | Có giao diện mới hoặc giao diện trông khác → agy. |
-| "agy viết dở, mình viết lại cho nhanh" | Chỉ tự code khi AGY_ALL_FAILED. AGY_OK thì review + fix code của agy. |
-| "Spec ngắn thôi, agy tự hiểu" | agy không thấy hội thoại. Thiếu file/convention/test thì nó đoán, và đoán sai. |
-| "Test fail vì test sai, sửa test cho xong" | Test là acceptance criteria. Báo user. |
-| "Chạy hai task FE song song cho nhanh" | Hai agy cùng ghi một working tree. Tuần tự. |
+| "It's a 1-line CSS change, why call agy" | Still a UI change. Run agy; if it is small, it finishes quickly. |
+| "There's a bug in the component, let agy fix it" | Logic bug → Claude fixes it directly (`.fe-bugfix-*` marker). agy is only for new features / UI changes. |
+| "It's a new feature, but calling it a fix is faster" | New UI or a UI that looks different → agy. |
+| "agy left it half-done, rewriting it myself is faster" | Only write the code yourself on AGY_ALL_FAILED. On AGY_OK, review + fix agy's code. |
+| "A short spec is enough, agy will understand" | agy does not see the conversation. Without files/conventions/tests it guesses, and guesses wrong. |
+| "The test fails because the test is wrong, just edit the test" | Tests are the acceptance criteria. Tell the user. |
+| "Run two FE tasks in parallel to save time" | Two agy runs writing to one working tree. Run them sequentially. |

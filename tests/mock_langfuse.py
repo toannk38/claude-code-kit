@@ -1,7 +1,7 @@
-"""Server Langfuse giả cho test: nhận OTLP/HTTP protobuf, ghi mỗi span 1 dòng JSON vào <out>.
+"""Mock Langfuse server for the tests: accepts OTLP/HTTP protobuf, writes one JSON line per span to <out>.
 
-Chạy: uv run --no-project --with opentelemetry-proto python tests/mock_langfuse.py <port-file> <out.jsonl> <pk> <sk>
-GET /api/public/projects trả {"data":[{"name":"demo"}]} khi đúng Basic auth.
+Run: uv run --no-project --with opentelemetry-proto python tests/mock_langfuse.py <port-file> <out.jsonl> <pk> <sk>
+GET /api/public/projects returns {"data":[{"name":"demo"}]} when Basic auth is correct.
 """
 import base64
 import gzip
@@ -27,7 +27,7 @@ class H(BaseHTTPRequestHandler):
         pass
 
     def _auth_ok(self):
-        # giả lập Cloudflare Browser Integrity Check: chặn UA mặc định của urllib
+        # simulate Cloudflare Browser Integrity Check: block urllib's default UA
         if self.headers.get("User-Agent", "").startswith("Python-urllib"):
             self.send_response(403)
             self.end_headers()

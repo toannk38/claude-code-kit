@@ -1,14 +1,14 @@
-## Brainstorm hai bản với agy
-Khi dùng superpowers:brainstorming và việc được xếp loại "project",
-trước bước Written design hãy gọi skill `dual-brainstorm`.
-Nếu agy không chạy được thì tiếp tục chỉ với Claude theo hướng dẫn trong skill.
-Spec cuối vẫn ghi vào docs/superpowers/specs/ như bình thường,
-sau đó tiếp tục builder check và superpowers:writing-plans.
+## Two-design brainstorming with agy
+When using superpowers:brainstorming and the work is classified as "project",
+invoke the `dual-brainstorm` skill before the Written design step.
+If agy cannot run, continue with Claude only, as described in the skill.
+The final spec is still written to docs/superpowers/specs/ as usual,
+followed by the builder check and superpowers:writing-plans.
 
 ## Frontend
-- Task FE **tạo tính năng mới có giao diện hoặc chỉnh giao diện** (layout, style, markup, responsive) đi qua skill `fe-via-agy`: Claude (model/effort hiện tại) lo yêu cầu, plan, spec, review; agy code theo mức `standard` (mặc định), `advanced` (state phức tạp, kéo thả, nhiều file liên quan) hoặc `complex` (cần thiết kế chuẩn chỉnh, rất phức tạp); Claude tự làm khi `AGY_ALL_FAILED`. Model/effort từng mức: `models.conf` trong thư mục skill.
-- **Bug logic FE** (state, event handler, data flow, validation, API, crash; giao diện không đổi): Claude tự sửa như bình thường (systematic-debugging/TDD), không gọi agy. Trước khi sửa file FE thì `touch .claude/.fe-bugfix-<id>` cho hook, xoá khi xong.
-- Hook `require-agy.sh` chặn sửa file FE khi chưa có marker `.claude/.agy-ran-*` hoặc `.claude/.fe-bugfix-*`.
-- **writing-plans:** chỉ gắn nhãn `[FE → fe-via-agy]` cho task tạo/chỉnh giao diện (vd `### Task 3: Login form [FE → fe-via-agy]`); task sửa bug logic FE không gắn nhãn. Task có nhãn chạy tuần tự.
-- **subagent-driven-development / executing-plans:** khi dispatch subagent cho task có nhãn này, prompt giao việc phải ghi rõ: "Dùng skill fe-via-agy: agy code trước (mức standard/advanced/complex theo skill), bạn review/fix; chỉ tự code khi AGY_ALL_FAILED. Không commit, để workflow Superpowers commit." Không dispatch song song hai task FE. Khi tự chạy inline (executing-plans), bước implement của task FE cũng theo `fe-via-agy`.
-- **TDD:** test do Claude viết trước (RED), agy chỉ viết implementation cho test pass.
+- FE tasks that **create a new feature with a UI or change the UI** (layout, style, markup, responsive) go through the `fe-via-agy` skill: Claude (current model/effort) handles requirements, plan, spec and review; agy codes at level `standard` (default), `advanced` (complex state, drag and drop, many related files) or `complex` (needs a polished design, very complex); Claude does it itself on `AGY_ALL_FAILED`. Model/effort per level: `models.conf` in the skill directory.
+- **FE logic bugs** (state, event handlers, data flow, validation, API, crashes; UI unchanged): Claude fixes them directly as usual (systematic-debugging/TDD), without agy. Before editing an FE file, `touch .claude/.fe-bugfix-<id>` for the hook; delete it when done.
+- The `require-agy.sh` hook blocks edits to FE files when there is no `.claude/.agy-ran-*` or `.claude/.fe-bugfix-*` marker.
+- **writing-plans:** only put the `[FE → fe-via-agy]` label on tasks that create/change the UI (e.g. `### Task 3: Login form [FE → fe-via-agy]`); FE logic bug tasks get no label. Labelled tasks run sequentially.
+- **subagent-driven-development / executing-plans:** when dispatching a subagent for a task with this label, the prompt must state: "Use the fe-via-agy skill: agy codes first (level standard/advanced/complex per the skill), you review/fix; only write the code yourself on AGY_ALL_FAILED. Do not commit; the Superpowers workflow commits." Never dispatch two FE tasks in parallel. When running inline (executing-plans), the implement step of an FE task also follows `fe-via-agy`.
+- **TDD:** Claude writes the tests first (RED); agy only writes the implementation that makes them pass.
