@@ -20,7 +20,7 @@ q() { local f="$1"; shift; jq -s "$@" "$f" "$SPANS"; }
 LF=(uv run --no-project --quiet --with "opentelemetry-sdk>=1.20,<2" --with "opentelemetry-exporter-otlp-proto-http>=1.20,<2" python "$KIT/hooks/langfuse_otel.py")
 export TRACE_TO_LANGFUSE=true LANGFUSE_BASE_URL="$HOST" LANGFUSE_PUBLIC_KEY="$PK" LANGFUSE_SECRET_KEY="$SK"
 
-check "3 identical copies of langfuse_otel.py" 'cmp -s "$KIT/hooks/langfuse_otel.py" "$KIT/skills/fe-via-agy/scripts/langfuse_otel.py" && cmp -s "$KIT/hooks/langfuse_otel.py" "$KIT/skills/dual-brainstorm/scripts/langfuse_otel.py"'
+check "identical copies of langfuse_otel.py" '( for s in "$KIT"/skills/*/scripts/langfuse_otel.py; do cmp -s "$KIT/hooks/langfuse_otel.py" "$s" || exit 1; done; [ "$(ls "$KIT"/skills/*/scripts/langfuse_otel.py | wc -l)" -eq 3 ] )'
 check "check: correct keys → OK" '"${LF[@]}" check | grep -q "LANGFUSE_CHECK_OK.*demo"'
 check "check: wrong key → FAIL" '! LANGFUSE_SECRET_KEY=bad "${LF[@]}" check >/dev/null'
 
@@ -69,6 +69,17 @@ printf '# Task\n## Files/folders allowed to edit/create\n- `src/Page.tsx`\n' > "
 check "agy-run.sh still AGY_OK" 'grep -q "^AGY_OK model=fake-model" "$T/agy.out"'
 check "agy-run.sh sends the agy - fe-via-agy trace" "q '.[]|select(.name==\"agy - fe-via-agy\")|.service==\"agy\" and .attrs[\"session.id\"]==\"fe-via-agy-t1\" and .attrs[\"langfuse.trace.metadata.status\"]==\"OK\"' | grep -qx true"
 check "agy generation has the model" "q '[.[]|select(.name==\"agy fake-model\" and .attrs[\"langfuse.observation.model.name\"]==\"fake-model\")]|length' | grep -qx 1"
+
+# ---- agy-polish.sh with a fake agy
+mkdir -p "$T/bin2"
+cat > "$T/bin2/agy" <<'A'
+#!/usr/bin/env bash
+cat > /dev/null
+echo '{"event":"result","result":{"status":"DONE","response":"<<<POLISHED\nBetter text.\nPOLISHED>>>"}}'
+A
+chmod +x "$T/bin2/agy"; echo "Text." > "$T/guide.md"
+( PATH="$T/bin2:$PATH" TMPDIR="$T" AGY_MODELS=fake-model bash "$KIT/skills/docs-via-agy/scripts/agy-polish.sh" "$T/guide.md" ) > "$T/polish.out" 2>&1
+check "agy-polish.sh sends the agy - docs-via-agy trace" "grep -q '^AGY_OK' '$T/polish.out' && q '.[]|select(.name==\"agy - docs-via-agy\")|.attrs[\"session.id\"]==\"docs-via-agy-guide.md\" and .attrs[\"langfuse.trace.metadata.status\"]==\"OK\"' | grep -qx true"
 
 # ---- installer
 unset TRACE_TO_LANGFUSE LANGFUSE_BASE_URL LANGFUSE_PUBLIC_KEY

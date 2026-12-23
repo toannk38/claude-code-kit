@@ -388,7 +388,7 @@ install_claude_md() {
   local tmp="$CLAUDE_MD.tmp.$$"
   mkdir -p "$(dirname "$CLAUDE_MD")"
   if [ -f "$CLAUDE_MD" ]; then
-    if grep -qE "^## (Two-design brainstorming with agy|Brainstorm hai bản với agy)" "$CLAUDE_MD" && ! grep -qF "$MARK_BEGIN" "$CLAUDE_MD"; then   # second title: rules from before the kit was in English
+    if grep -qF '`dual-brainstorm`' "$CLAUDE_MD" && ! grep -qF "$MARK_BEGIN" "$CLAUDE_MD"; then   # by skill name, so it works in any language
       warn "CLAUDE.md already has hand-written dual-brainstorm/fe-via-agy rules (outside the marker block): skipped to avoid duplicates. Delete that part and run again if you want the kit to manage it."
       return 0
     fi

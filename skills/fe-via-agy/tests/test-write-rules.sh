@@ -40,10 +40,10 @@ S2
 check "heading variants, skips absolute paths outside the repo, .. and 'not allowed' sections" 'write_file(/repo/web/a.ts)' "$(bash "$S" "$T/spec2.md" "$W" 2>/dev/null)"
 
 cat > "$T/spec3.md" <<'S3'
-## File được phép sửa/tạo
+## Files allowed to edit
 - `/repo/web/b.ts`
 S3
-check "absolute path inside the repo kept as is; Vietnamese heading still accepted" 'write_file(/repo/web/b.ts)' "$(bash "$S" "$T/spec3.md" "$W")"
+check "absolute path inside the repo kept as is" 'write_file(/repo/web/b.ts)' "$(bash "$S" "$T/spec3.md" "$W")"
 
 printf '## Goal\nabc\n' > "$T/spec4.md"
 bash "$S" "$T/spec4.md" "$W" >/dev/null 2>&1; check "no section → exit 4" 4 "$?"

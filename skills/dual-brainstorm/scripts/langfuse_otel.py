@@ -5,7 +5,7 @@ Commands:
   stop-hook        Claude Code Stop hook: reads the JSON payload from stdin, reads the transcript from the
                    previous byte offset; each turn (user prompt → final answer) becomes one trace
                    "Claude Code - Turn N" (a generation per model message, a tool span per tool call).
-  agy              Record one trace for one agy call (skills fe-via-agy / dual-brainstorm).
+  agy              Record one trace for one agy call (skills fe-via-agy / dual-brainstorm / docs-via-agy).
   check            Check host + keys (GET /api/public/projects), standard library only.
 
 Active when TRACE_TO_LANGFUSE=true and LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_BASE_URL are set
@@ -14,7 +14,7 @@ Active when TRACE_TO_LANGFUSE=true and LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY,
 
 Run: uv run --no-project --with "opentelemetry-sdk>=1.20,<2" \
         --with "opentelemetry-exporter-otlp-proto-http>=1.20,<2" python langfuse_otel.py <command>
-There are 3 identical copies of this file: hooks/ and each skill's scripts/ (checked by the tests).
+There are 4 identical copies of this file: hooks/ and each skill's scripts/ (checked by the tests).
 """
 from __future__ import annotations
 

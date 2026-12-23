@@ -1,10 +1,10 @@
 # claude-code-kit
 
-**English** | [Tiếng Việt](README_vi.md)
+**English** | [Vietnamese](README_vi.md)
 
 A set of home-made skills, a hook and `CLAUDE.md` rules for [Claude Code](https://code.claude.com), with an installer for **user** or **project** level on macOS, Linux and Windows.
 
-The kit is an add-on to [Superpowers](https://github.com/obra/superpowers): Superpowers drives the workflow (brainstorm → plan → implement → review), and this kit brings in a second agent, agy (Antigravity CLI, Gemini models), at two points of that workflow. [Langfuse](https://langfuse.com) tracing is recommended so you can see what each agent actually did.
+The kit is an add-on to [Superpowers](https://github.com/obra/superpowers): Superpowers drives the workflow (brainstorm → plan → implement → review), and this kit brings in a second agent, agy (Antigravity CLI, Gemini models), at two points of that workflow, plus a final polish of the documents Claude writes. [Langfuse](https://langfuse.com) tracing is recommended so you can see what each agent actually did.
 
 > Personal, unofficial project. Not affiliated with or endorsed by Anthropic, Google, Superpowers or Langfuse.
 
@@ -15,6 +15,7 @@ The kit is an add-on to [Superpowers](https://github.com/obra/superpowers): Supe
 | `brainstorming` | `dual-brainstorm` | Claude and agy each write an independent design; Claude verifies, synthesizes and asks you to decide |
 | `writing-plans` | rules in `CLAUDE.md` | Claude labels UI tasks `[FE → fe-via-agy]` |
 | `subagent-driven-development` / `executing-plans` | `fe-via-agy` + `require-agy.sh` | agy codes the UI task first; Claude reviews, verifies and fixes |
+| any step that produces a document for people | `docs-via-agy` | Claude writes; agy polishes the prose; Claude checks that no fact or meaning changed |
 | `systematic-debugging`, `test-driven-development`, reviews | nothing, used as is | Claude |
 
 ## What's inside
@@ -23,9 +24,10 @@ The kit is an add-on to [Superpowers](https://github.com/obra/superpowers): Supe
 |---|---|
 | `skills/dual-brainstorm` | During `superpowers:brainstorming`, Claude and agy (Gemini Carbon/Neon/Argon/Hydrogen high) each write an independent design, then Claude synthesizes them with verification. If agy fails, it continues with Claude only. |
 | `skills/fe-via-agy` | FE tasks that create/change the UI: agy codes first at one of 3 levels, `standard`/`advanced`/`complex` (model, effort and timeout are set in `skills/fe-via-agy/models.conf`), then Claude reviews + fixes; Claude only writes the code itself on `AGY_ALL_FAILED`. Claude fixes FE logic bugs directly. |
+| `skills/docs-via-agy` | After Claude writes a README, guide, report or proposal, agy (Gemini Neon medium, fallback Helium medium, set in `skills/docs-via-agy/models.conf`) returns a polished copy. A script reports changed code, links, numbers and headings; Claude checks the meaning, then updates the file. Not used for specs, plans or agent instructions. The text is sent to Gemini, so files with secrets are skipped. |
 | `hooks/require-agy.sh` | PreToolUse hook (Edit/Write/MultiEdit): blocks edits to `.tsx .jsx .vue .svelte .css .scss .html` files when there is no `.claude/.agy-ran-*` / `.claude/.fe-bugfix-*` marker. |
 | `hooks/langfuse_otel.py` | (recommended, `--langfuse`) Sends traces to Langfuse over OTLP: a Claude Code Stop hook (1 trace per turn, with generations and tools), and every agy call made by the skills. |
-| `claude-md/rules.md` | The accompanying rules (when to call dual-brainstorm and fe-via-agy, the `[FE → fe-via-agy]` label in plans…). The installer inserts them into `CLAUDE.md` with `--claude-md`. |
+| `claude-md/rules.md` | The accompanying rules (when to call dual-brainstorm, fe-via-agy and docs-via-agy, the `[FE → fe-via-agy]` label in plans…). The installer inserts them into `CLAUDE.md` with `--claude-md`. |
 
 ## Requirements
 
@@ -38,7 +40,7 @@ The kit is an add-on to [Superpowers](https://github.com/obra/superpowers): Supe
 | agy (Antigravity CLI) | install + log in | install + log in | install + log in |
 | uv (only for Langfuse) | [install uv](https://docs.astral.sh/uv/) | same | `winget install astral-sh.uv` |
 
-The skills still work without agy: dual-brainstorm switches to Claude-only mode, and fe-via-agy returns `AGY_ALL_FAILED` so Claude writes the code itself.
+The skills still work without agy: dual-brainstorm switches to Claude-only mode, fe-via-agy returns `AGY_ALL_FAILED` so Claude writes the code itself, and docs-via-agy keeps Claude's text.
 
 ## Installation
 
@@ -122,8 +124,9 @@ With several agents involved (Claude, agy with several Gemini models and fallbac
 | `Claude Code - Turn N` | your prompt → Claude's final answer | generations (model, tokens), tool calls with input/output; session = the Claude Code session |
 | `agy - fe-via-agy` | model attempt on a UI task | spec, log, model, status and failure reason; metadata `task`, `level`; session `fe-via-agy-<task>` |
 | `agy - dual-brainstorm` | agy design run | brief, design, model, status; session `dual-brainstorm-<topic>` |
+| `agy - docs-via-agy` | model attempt on a document | prompt with the document, polished text, model, status; session `docs-via-agy-<file>` |
 
-Filter by the tags `claude-code`, `agy`, `fe-via-agy` and `dual-brainstorm`. Current limits: the inner steps of Claude subagents are not traced (only the tool call that started them), and agy traces have no token counts.
+Filter by the tags `claude-code`, `agy`, `fe-via-agy`, `dual-brainstorm` and `docs-via-agy`. Current limits: the inner steps of Claude subagents are not traced (only the tool call that started them), and agy traces have no token counts.
 
 > **Privacy:** traces contain your prompts, Claude's answers, and tool input/output, which can include source code, file contents and secrets printed by commands. Only send them to a Langfuse instance you trust (self-host if needed), and turn tracing off for sensitive projects with `--langfuse-off`.
 
@@ -144,7 +147,7 @@ Works with Langfuse cloud or self-hosted; the server must have the OTLP endpoint
 
 - User level: writes `TRACE_TO_LANGFUSE`, `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` to the `env` block of `~/.claude/settings.json` (chmod 600), and adds a single `Stop` hook running `uv run … langfuse_otel.py stop-hook`.
 - Project level: separate keys live in `<project>/.claude/settings.local.json` (added to `.gitignore`, not committed). Claude Code gives this file priority over the user-level settings, so the project uses its own keys while other projects keep the default ones.
-- agy: `agy-run.sh` and `run_agy.sh` read the same variables (Claude Code passes `env` down to Bash commands); each agy call becomes one `agy - <skill>` trace.
+- agy: `agy-run.sh`, `run_agy.sh` and `agy-polish.sh` read the same variables (Claude Code passes `env` down to Bash commands); each agy call becomes one `agy - <skill>` trace.
 - No TTY (CI, scripts): use `--langfuse-host`, `--langfuse-public-key` and the `LANGFUSE_SECRET_KEY` environment variable.
 - Langfuse v4 in `events_only` mode only accepts traces over OTLP (which the kit uses). The old read API `/api/public/traces` returns 404; view the data in the web UI or through `/api/public/v2/observations`.
 - Hosts behind Cloudflare: the kit always sends `User-Agent: claude-code-kit/1.0`, because Browser Integrity Check blocks the default `Python-urllib` UA (403).
@@ -157,13 +160,14 @@ Works with Langfuse cloud or self-hosted; the server must have the OTLP endpoint
 
 Restart your Claude Code session after installing/updating the hook.
 
-## Changing the fe-via-agy models
+## Changing the agy models
 
-Edit `skills/fe-via-agy/models.conf` (one line per level: timeout, then `model:effort` pairs tried in order), check it, then commit:
+Edit `skills/fe-via-agy/models.conf` (one line per level) or `skills/docs-via-agy/models.conf` (one `polish` line): timeout, then `model:effort` pairs tried in order. Check it, then commit:
 
 ```bash
-bash skills/fe-via-agy/scripts/agy-run.sh --check   # check the slugs against `agy models`
-git commit -am "fe-via-agy: change models"
+bash skills/fe-via-agy/scripts/agy-run.sh --check      # check the slugs against `agy models`
+bash skills/docs-via-agy/scripts/agy-polish.sh --check
+git commit -am "Change agy models"
 ```
 
 ## Adding a new skill

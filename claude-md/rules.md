@@ -12,3 +12,8 @@ followed by the builder check and superpowers:writing-plans.
 - **writing-plans:** only put the `[FE → fe-via-agy]` label on tasks that create/change the UI (e.g. `### Task 3: Login form [FE → fe-via-agy]`); FE logic bug tasks get no label. Labelled tasks run sequentially.
 - **subagent-driven-development / executing-plans:** when dispatching a subagent for a task with this label, the prompt must state: "Use the fe-via-agy skill: agy codes first (level standard/advanced/complex per the skill), you review/fix; only write the code yourself on AGY_ALL_FAILED. Do not commit; the Superpowers workflow commits." Never dispatch two FE tasks in parallel. When running inline (executing-plans), the implement step of an FE task also follows `fe-via-agy`.
 - **TDD:** Claude writes the tests first (RED); agy only writes the implementation that makes them pass.
+
+## Documents
+- After writing or substantially revising a document for people (README, guide, report, proposal…), run the `docs-via-agy` skill before calling it finished: agy polishes the prose, Claude checks that no fact or meaning changed, then updates the file. If agy cannot run, keep Claude's version and say so.
+- Not for Superpowers specs/plans, `SKILL.md`, `CLAUDE.md` or other agent instructions, code comments, small edits, or files with secrets (the text is sent to Gemini).
+- When dispatching a subagent for a documentation task, name the `docs-via-agy` skill in its prompt.

@@ -23,6 +23,7 @@ mkdir -p "$HOME/.claude/skills/fe-via-agy" && echo old > "$HOME/.claude/skills/f
 
 inst --claude-md; check "user link: install succeeds" '[ $? -eq 0 ]'
 check "skill is a symlink to the kit" '[ "$(readlink "$HOME/.claude/skills/dual-brainstorm")" = "$KIT/skills/dual-brainstorm" ]'
+check "every skill in the kit is installed" '( for d in "$KIT"/skills/*/; do [ -f "$HOME/.claude/skills/$(basename "$d")/SKILL.md" ] || exit 1; done ) && [ -x "$HOME/.claude/skills/docs-via-agy/scripts/agy-polish.sh" ]'
 check "old version backed up outside skills/" 'ls "$HOME"/.claude/backups/claude-code-kit/*/skills/fe-via-agy/SKILL.md >/dev/null 2>&1'
 check "hook is a symlink" '[ -L "$HOME/.claude/hooks/require-agy.sh" ]'
 S="$HOME/.claude/settings.json"
@@ -35,8 +36,8 @@ cp "$S" "$T/s1"; cp "$HOME/.claude/CLAUDE.md" "$T/c1"; cp "$XDG_CONFIG_HOME/git/
 inst --claude-md
 check "idempotent: settings/CLAUDE.md/gitignore unchanged" 'cmp -s "$S" "$T/s1" && cmp -s "$HOME/.claude/CLAUDE.md" "$T/c1" && cmp -s "$XDG_CONFIG_HOME/git/ignore" "$T/g1"'
 
-# CLAUDE.md already has hand-written rules (current or older Vietnamese title) → skipped, no duplicate block
-for title in "$(head -n1 "$KIT/claude-md/rules.md")" "## Brainstorm hai bản với agy"; do printf '# mine\n%s\nx\n' "$title" > "$T/manual.md"; cp "$T/manual.md" "$HOME/.claude/CLAUDE.md"
+# CLAUDE.md already has hand-written rules (any title or language) → skipped, no duplicate block
+for title in "$(head -n1 "$KIT/claude-md/rules.md")" "## My own title"; do printf '# mine\n%s\nCall the `dual-brainstorm` skill.\n' "$title" > "$T/manual.md"; cp "$T/manual.md" "$HOME/.claude/CLAUDE.md"
 inst --claude-md
 check "does not duplicate hand-written rules: $title" 'cmp -s "$HOME/.claude/CLAUDE.md" "$T/manual.md"'; done
 

@@ -33,7 +33,7 @@ done < <(
   tr -d '\r' < "$SPEC" | awk '
     /^#+[[:space:]]/ {
       l = tolower($0)
-      insec = (l ~ /file/ && l ~ /allowed|được phép|cho phép/ && l !~ /not allowed|disallowed|không (được|cho) phép/)   # Vietnamese headings are accepted too
+      insec = (l ~ /file/ && l ~ /allowed/ && l !~ /not allowed|disallowed/)
       next
     }
     insec && /^[[:space:]]*[-*+][[:space:]]/ {
